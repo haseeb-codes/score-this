@@ -1,0 +1,28 @@
+name: help_me_decide
+description: "Daily decision-making Flutter app powered by the Gemini Decisions API (gemini-decision-1)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  hive_flutter: ^1.1.0
+  image_picker: ^1.1.2
+  flutter_image_compress: ^2.3.0
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.3
+  cloud_firestore: ^5.5.0
+  file_picker: ^13.4.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

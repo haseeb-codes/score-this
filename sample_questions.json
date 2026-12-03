@@ -1,0 +1,28 @@
+{
+  "model": "gemini-decision-1",
+  "input": "Evaluate the uploaded portrait image.",
+  "questions": {
+    "has_face": {
+      "type": "noul",
+      "instructions": "Does the input contain a clearly visible human face?"
+    },
+    "expression": {
+      "type": "choice",
+      "instructions": "If a face is visible, choose the closest facial expression. Otherwise choose not_applicable.",
+      "criteria": {
+        "smiling": "Mouth is clearly upturned into a smile.",
+        "neutral": "Expression is calm or unsmiling.",
+        "not_applicable": "No human face is visible."
+      }
+    },
+    "visibility_quality": {
+      "type": "score",
+      "instructions": "Rate how clearly the face is lit, unoccluded, and in focus.",
+      "criteria": [
+        "Poor or occluded",
+        "Moderate clarity",
+        "Sharp and well-lit"
+      ]
+    }
+  }
+}

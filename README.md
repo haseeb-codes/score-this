@@ -2,16 +2,21 @@
 
 An Android-first daily decision-making Flutter app powered by the **Gemini Decisions API (`gemini-decision-1`)**.
 
-## Features (v0.1.0)
+## Features (v0.2.0)
 
-- **Reusable Decision Templates**: Create, edit, reorder, and delete templates with **True / False** (`Yes` / `No`) or **Multiple Options** (2–100 choices) plus optional priority criteria.
+- **Footer Navigation (`Templates`, `Recent`, `Market`)**:
+  - **Templates**: Pre-stored library of ready-to-use question templates (6 built-in templates) plus custom & JSON-imported templates, with search and filters. Tapping any template opens the dedicated decision runner.
+  - **Recent**: Full history of decisions you have already run, with search, template filtering, image thumbnails, quick compare, quick share, and Undo-supported delete.
+  - **Market**: Preview of community-created templates (sample data) that you can filter by category, try immediately, or save to your Templates tab.
+- **Social Sharing**: Share calibrated decision outcomes directly to **WhatsApp**, **X (Twitter)**, **LinkedIn**, and **Facebook**, share a rendered visual result card via the native system share sheet, or copy a formatted summary.
+- **Reusable Decision Templates**: Create, edit, reorder, and delete templates with **True / False** (`Yes` / `No`), **Multiple Options** (2–100 choices), or **Score Scale** plus optional priority criteria.
 - **Media Modes**:
   - **Text** — Active (situation/context input).
-  - **Picture** — Active (Android camera capture & gallery picker with JPEG compression + optional text note).
-  - **Audio** & **Video** — Disabled in v0.1.0 (greyed out with a `Not available` badge).
+  - **Picture** — Active (Android camera capture & gallery picker with JPEG compression, trim/crop, and optional text note).
+  - **Audio** & **Video** — Disabled in v0.2.0 (greyed out with a `Not available` badge).
 - **Calibrated Probabilities**: Evaluates choices in a single forward pass via `POST https://generativelanguage.googleapis.com/v1beta/decisions` (`gemini-decision-1`) and displays the winning choice alongside animated ranked probability bars.
 - **Storage Preference**:
-  - **Local Storage (Default)**: Powered by Hive on-device, pre-seeded on first launch with 3 starter templates (`Daily Priority Check`, `What to Eat / Do Next`, `Photo Choice Helper`).
+  - **Local Storage (Default)**: Powered by Hive on-device, pre-seeded on first launch with 6 pre-stored templates.
   - **Firebase Cloud Sync (Optional)**: Toggle on anytime from the Storage settings sheet in the top bar (guarded so the app runs offline even before `google-services.json` is added).
 
 ## Running on Chrome (Web) or Android

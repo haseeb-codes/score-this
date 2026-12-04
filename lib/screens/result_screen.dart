@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../models/decision_outcome.dart';
 import '../models/decision_template.dart';
+import '../services/result_share_service.dart';
+import '../widgets/share_result_sheet.dart';
 import 'compare_responses_screen.dart';
 
 enum ResultAction {
@@ -17,6 +19,7 @@ class ResultScreen extends StatelessWidget {
   final Uint8List? imagePreviewBytes;
   final List<DecisionOutcome> templateHistory;
   final bool allowDelete;
+  final ResultShareService shareService;
 
   const ResultScreen({
     super.key,
@@ -24,6 +27,7 @@ class ResultScreen extends StatelessWidget {
     this.imagePreviewBytes,
     this.templateHistory = const <DecisionOutcome>[],
     this.allowDelete = false,
+    this.shareService = const ResultShareService(),
   });
 
   List<DecisionOutcome> get _comparableOutcomes {
@@ -140,14 +144,20 @@ class ResultScreen extends StatelessWidget {
         ),
         actions: [
           if (canCompare)
-            Padding(
-              padding: EdgeInsets.only(right: allowDelete ? 0 : 8),
-              child: TextButton.icon(
-                onPressed: () => _openCompare(context, comparable),
-                icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                label: const Text('Compare'),
-              ),
+            TextButton.icon(
+              onPressed: () => _openCompare(context, comparable),
+              icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+              label: const Text('Compare'),
             ),
+          IconButton(
+            tooltip: 'Share result',
+            onPressed: () => ShareResultSheet.show(
+              context,
+              outcome: outcome,
+              shareService: shareService,
+            ),
+            icon: const Icon(Icons.share_outlined),
+          ),
           if (allowDelete)
             Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -169,6 +179,71 @@ class ResultScreen extends StatelessWidget {
             _MultiQuestionOverviewCard(outcome: outcome)
           else
             _WinningChoiceCard(questionOutcome: outcome.primaryOutcome),
+          const SizedBox(height: 12),
+          Material(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              onTap: () => ShareResultSheet.show(
+                context,
+                outcome: outcome,
+                shareService: shareService,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.share_rounded,
+                        size: 18,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Share Result',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'WhatsApp, X, LinkedIn, Facebook & more',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           if (canCompare) ...[
             const SizedBox(height: 12),
             Material(

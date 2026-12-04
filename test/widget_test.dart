@@ -17,6 +17,7 @@ import 'package:help_me_decide/screens/result_screen.dart';
 import 'package:help_me_decide/screens/template_builder_screen.dart';
 import 'package:help_me_decide/services/gemini_decisions_service.dart';
 import 'package:help_me_decide/services/image_input_service.dart';
+import 'package:help_me_decide/services/result_share_service.dart';
 import 'package:help_me_decide/services/template_json_codec.dart';
 import 'package:help_me_decide/widgets/media_mode_selector.dart';
 import 'package:help_me_decide/widgets/option_list_editor.dart';
@@ -73,9 +74,9 @@ void main() {
       expect(overLimit.isValid, isFalse);
     });
 
-    test('Starter templates match v1 specification', () {
+    test('Starter templates match v0.2 pre-stored library specification', () {
       final starters = DecisionRepository.buildStarterTemplates();
-      expect(starters.length, equals(3));
+      expect(starters.length, equals(6));
 
       expect(starters[0].name, equals('Daily Priority Check'));
       expect(starters[0].mediaType, equals(MediaType.text));
@@ -90,6 +91,9 @@ void main() {
       expect(starters[2].mediaType, equals(MediaType.image));
       expect(starters[2].questionType, equals(QuestionType.multipleChoice));
       expect(starters[2].effectiveOptions.length, equals(3));
+
+      expect(starters.every((t) => DecisionRepository.isStarterTemplateId(t.id)),
+          isTrue);
     });
 
     test('DecisionOutcome sorts rankedOptions descending', () {
@@ -964,11 +968,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Recent Decisions'),
-          300,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // Switch to Recent footer tab
+        await tester.tap(find.text('Recent'));
         await tester.pumpAndSettle();
 
         expect(find.text('Recent Decisions'), findsOneWidget);
@@ -1006,7 +1007,7 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Clear All'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Recent Decisions'), findsNothing);
+        expect(find.text('No recent decisions yet'), findsOneWidget);
         expect(find.text('Order sushi'), findsNothing);
         expect(await fakeRepo.getHistory(), isEmpty);
       },
@@ -1045,14 +1046,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Take a walk'),
-          300,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // Switch to Recent footer tab and open ResultScreen from the tile
+        await tester.tap(find.text('Recent'));
         await tester.pumpAndSettle();
 
-        // Open ResultScreen from the recent decision tile
         await tester.tap(find.text('Take a walk'));
         await tester.pumpAndSettle();
 
@@ -1064,7 +1061,7 @@ void main() {
         await tester.tap(find.text('Delete'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Recent Decisions'), findsNothing);
+        expect(find.text('No recent decisions yet'), findsOneWidget);
         expect(find.text('Take a walk'), findsNothing);
         expect(await fakeRepo.getHistory(), isEmpty);
       },
@@ -1204,11 +1201,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Option A (First / Left)'),
-          300,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // Switch to Recent footer tab
+        await tester.tap(find.text('Recent'));
         await tester.pumpAndSettle();
 
         // Thumbnail image is visible in Recent Decisions
@@ -1223,6 +1217,8 @@ void main() {
         expect(find.text('Tap to view'), findsOneWidget);
 
         // Tapping the image opens full-screen InteractiveViewer dialog
+        await tester.drag(find.byType(ListView).first, const Offset(0, -140));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Tap to view'));
         await tester.pumpAndSettle();
 
@@ -1286,6 +1282,11 @@ void main() {
             ),
           ),
         );
+        await tester.pumpAndSettle();
+
+        // Open the multi-question template from the Templates tab
+        expect(find.text('Portrait QA Suite'), findsOneWidget);
+        await tester.tap(find.text('Portrait QA Suite'));
         await tester.pumpAndSettle();
 
         expect(find.text('Portrait QA Suite (3 questions)'), findsOneWidget);
@@ -1358,6 +1359,197 @@ void main() {
         expect(find.text('Portrait QA Suite (3 questions)'), findsOneWidget);
         expect(find.text('Visibility quality'), findsOneWidget);
         expect((await fakeRepo.getTemplates()).first.questions.length, equals(3));
+      },
+    );
+  });
+
+  group('Footer Navigation & Market (v0.2)', () {
+    testWidgets(
+      'Footer shows Templates, Recent, and Market tabs and allows saving a Market template',
+      (tester) async {
+        final fakeRepo = _InMemoryLocalDecisionRepository();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: HomeDecideScreen(
+              localRepository: fakeRepo,
+              firebaseRepository: FirebaseDecisionRepository(),
+              initialStorageMode: StorageMode.local,
+              decisionsService: GeminiDecisionsService(apiKey: 'test-key'),
+              imageInputService: ImageInputService(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Footer destinations are visible
+        final navBar = find.byType(NavigationBar);
+        expect(navBar, findsOneWidget);
+        expect(
+          find.descendant(of: navBar, matching: find.text('Templates')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: navBar, matching: find.text('Recent')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: navBar, matching: find.text('Market')),
+          findsOneWidget,
+        );
+
+        // Pre-stored templates are shown on Templates tab
+        expect(find.text('Daily Priority Check'), findsOneWidget);
+        expect(find.text('Pre-stored'), findsWidgets);
+
+        // Switch to Recent tab (empty state)
+        await tester.tap(
+          find.descendant(of: navBar, matching: find.text('Recent')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('No recent decisions yet'), findsOneWidget);
+
+        // Switch to Market tab (dummy community templates)
+        await tester.tap(
+          find.descendant(of: navBar, matching: find.text('Market')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Template Market'), findsOneWidget);
+        expect(find.text('Startup Idea Reality Check'), findsOneWidget);
+        expect(find.text('@maya_builds'), findsOneWidget);
+
+        // Save first Market template into Templates library
+        final initialCount = (await fakeRepo.getTemplates()).length;
+        await tester.tap(find.text('Save').first);
+        await tester.pumpAndSettle();
+
+        expect((await fakeRepo.getTemplates()).length, equals(initialCount + 1));
+        expect(find.text('Saved'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Social Media Sharing (v0.2)', () {
+    final sampleOutcome = DecisionOutcome(
+      id: 'share_1',
+      templateId: 'starter_what_next',
+      templateName: 'What to Eat / Do Next',
+      prompt: 'Pick the best option for right now',
+      mediaType: MediaType.text,
+      questionType: QuestionType.multipleChoice,
+      probabilities: const {
+        'Cook something quick': 0.62,
+        'Order delivery': 0.25,
+        'Take a short walk': 0.13,
+      },
+      winningChoice: 'Cook something quick',
+      winningProbability: 0.62,
+      timestamp: DateTime(2026, 12, 4, 10, 0),
+    );
+
+    test('ResultShareService formats summary and builds social platform URIs',
+        () {
+      const service = ResultShareService();
+      final text = service.formatShareText(sampleOutcome);
+
+      expect(text, contains('What to Eat / Do Next'));
+      expect(text, contains('Cook something quick (62%)'));
+      expect(text, contains('1. Cook something quick — 62%'));
+      expect(text, contains('#HelpMeDecide'));
+
+      final waUri = service.buildPlatformUri(SocialPlatform.whatsapp, text);
+      expect(waUri.host, equals('wa.me'));
+      expect(waUri.queryParameters['text'], equals(text));
+
+      final xUri = service.buildPlatformUri(SocialPlatform.twitter, text);
+      expect(xUri.host, equals('twitter.com'));
+      expect(xUri.path, equals('/intent/tweet'));
+      expect(xUri.queryParameters['text'], equals(text));
+
+      final liUri = service.buildPlatformUri(SocialPlatform.linkedin, text);
+      expect(liUri.host, equals('www.linkedin.com'));
+      expect(liUri.queryParameters['text'], equals(text));
+
+      final fbUri = service.buildPlatformUri(SocialPlatform.facebook, text);
+      expect(fbUri.host, equals('www.facebook.com'));
+      expect(fbUri.queryParameters['quote'], equals(text));
+    });
+
+    testWidgets(
+      'ResultScreen opens ShareResultSheet and shares to social platforms and system share',
+      (tester) async {
+        final launchedUris = <Uri>[];
+        String? systemSharedText;
+        Uint8List? systemSharedImage;
+
+        final mockShareService = ResultShareService(
+          uriLauncher: (uri) async {
+            launchedUris.add(uri);
+            return true;
+          },
+          systemShareDelegate: ({
+            required String text,
+            required String subject,
+            Uint8List? imageBytes,
+          }) async {
+            systemSharedText = text;
+            systemSharedImage = imageBytes;
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ResultScreen(
+              outcome: sampleOutcome,
+              shareService: mockShareService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Share Result'), findsOneWidget);
+        await tester.tap(find.text('Share Result'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Share Decision Result'), findsOneWidget);
+        expect(find.text('WhatsApp'), findsOneWidget);
+        expect(find.text('X'), findsWidgets);
+        expect(find.text('LinkedIn'), findsOneWidget);
+        expect(find.text('Facebook'), findsOneWidget);
+
+        // Tap WhatsApp
+        await tester.tap(find.text('WhatsApp'));
+        await tester.pumpAndSettle();
+        expect(launchedUris.length, equals(1));
+        expect(launchedUris.last.host, equals('wa.me'));
+
+        // Tap X (Twitter)
+        await tester.tap(find.text('X').last);
+        await tester.pumpAndSettle();
+        expect(launchedUris.length, equals(2));
+        expect(launchedUris.last.host, equals('twitter.com'));
+
+        // Tap LinkedIn
+        await tester.tap(find.text('LinkedIn'));
+        await tester.pumpAndSettle();
+        expect(launchedUris.length, equals(3));
+        expect(launchedUris.last.host, equals('www.linkedin.com'));
+
+        // Tap More Apps (system share with rendered result card PNG)
+        await tester.tap(find.text('More Apps'));
+        await tester.pump();
+        await tester.runAsync(() async {
+          final deadline = DateTime.now().add(const Duration(seconds: 5));
+          while (systemSharedText == null &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(systemSharedText, contains('Cook something quick (62%)'));
+        expect(systemSharedImage, isNotNull);
+        expect(systemSharedImage!.isNotEmpty, isTrue);
       },
     );
   });

@@ -10,6 +10,7 @@ class LocalDecisionRepository implements DecisionRepository {
   static const String settingsBoxName = 'hmd_settings_v1';
 
   static const String _seededKey = 'starter_templates_seeded_v1';
+  static const String _seededV2Key = 'starter_templates_seeded_v2';
   static const String _storageModeKey = 'preferred_storage_mode';
   static const String _customApiKeyKey = 'custom_gemini_api_key';
 
@@ -34,11 +35,22 @@ class LocalDecisionRepository implements DecisionRepository {
     _settingsBox ??= await Hive.openBox<String>(settingsBoxName);
 
     final alreadySeeded = _settingsBox!.get(_seededKey) == 'true';
+    final alreadySeededV2 = _settingsBox!.get(_seededV2Key) == 'true';
     if (!alreadySeeded && _templatesBox!.isEmpty) {
       for (final template in DecisionRepository.buildStarterTemplates()) {
         await _templatesBox!.put(template.id, template.toRawJson());
       }
       await _settingsBox!.put(_seededKey, 'true');
+      await _settingsBox!.put(_seededV2Key, 'true');
+    } else if (!alreadySeededV2) {
+      // Gently add new v0.2 pre-stored starter templates without overwriting
+      // existing templates on upgraded installs.
+      for (final template in DecisionRepository.buildStarterTemplates()) {
+        if (!_templatesBox!.containsKey(template.id)) {
+          await _templatesBox!.put(template.id, template.toRawJson());
+        }
+      }
+      await _settingsBox!.put(_seededV2Key, 'true');
     }
   }
 

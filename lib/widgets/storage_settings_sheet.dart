@@ -11,6 +11,8 @@ class StorageSettingsSheet extends StatefulWidget {
   final String? initialCustomApiKey;
   final bool hasEnvApiKey;
   final Future<void> Function(String? apiKey) onSaveApiKey;
+  final ThemeMode currentThemeMode;
+  final Future<void> Function(ThemeMode mode)? onThemeModeChanged;
 
   const StorageSettingsSheet({
     super.key,
@@ -20,6 +22,8 @@ class StorageSettingsSheet extends StatefulWidget {
     required this.onSaveApiKey,
     this.initialCustomApiKey,
     this.hasEnvApiKey = false,
+    this.currentThemeMode = ThemeMode.light,
+    this.onThemeModeChanged,
   });
 
   @override
@@ -28,6 +32,7 @@ class StorageSettingsSheet extends StatefulWidget {
 
 class _StorageSettingsSheetState extends State<StorageSettingsSheet> {
   late StorageMode _selectedMode;
+  late ThemeMode _selectedThemeMode;
   late final TextEditingController _apiKeyController;
 
   bool _isSwitching = false;
@@ -41,6 +46,9 @@ class _StorageSettingsSheetState extends State<StorageSettingsSheet> {
   void initState() {
     super.initState();
     _selectedMode = widget.currentMode;
+    _selectedThemeMode = widget.currentThemeMode == ThemeMode.dark
+        ? ThemeMode.dark
+        : ThemeMode.light;
     _savedCustomKey = widget.initialCustomApiKey?.trim().isEmpty == true
         ? null
         : widget.initialCustomApiKey?.trim();
@@ -151,6 +159,56 @@ class _StorageSettingsSheetState extends State<StorageSettingsSheet> {
                     ),
                   ),
                 ),
+                // --- Appearance (Light / Dark Mode) Section ---
+                if (widget.onThemeModeChanged != null) ...[
+                  Row(
+                    children: [
+                      Icon(
+                        _selectedThemeMode == ThemeMode.dark
+                            ? Icons.dark_mode_rounded
+                            : Icons.light_mode_rounded,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Appearance',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment<ThemeMode>(
+                          value: ThemeMode.light,
+                          label: Text('Light'),
+                          icon: Icon(Icons.light_mode_outlined),
+                        ),
+                        ButtonSegment<ThemeMode>(
+                          value: ThemeMode.dark,
+                          label: Text('Dark'),
+                          icon: Icon(Icons.dark_mode_outlined),
+                        ),
+                      ],
+                      selected: <ThemeMode>{_selectedThemeMode},
+                      onSelectionChanged: (selection) async {
+                        final next = selection.first;
+                        if (next == _selectedThemeMode) return;
+                        setState(() => _selectedThemeMode = next);
+                        await widget.onThemeModeChanged?.call(next);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Divider(height: 1),
+                  const SizedBox(height: 18),
+                ],
                 // --- Gemini API Key Section ---
                 Row(
                   children: [

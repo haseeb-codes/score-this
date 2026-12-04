@@ -73,7 +73,7 @@ class ResultShareService {
     final buffer = StringBuffer();
     if (outcome.isMultiQuestion) {
       buffer.writeln(
-        'Help Me Decide • ${outcome.templateName} (${outcome.questionOutcomes.length} questions)',
+        'ScoreThis • ${outcome.templateName} (${outcome.questionOutcomes.length} questions)',
       );
       buffer.writeln();
       for (var i = 0; i < outcome.questionOutcomes.length; i++) {
@@ -85,7 +85,7 @@ class ResultShareService {
         );
       }
     } else {
-      buffer.writeln('Help Me Decide • ${outcome.templateName}');
+      buffer.writeln('ScoreThis • ${outcome.templateName}');
       if (outcome.prompt.trim().isNotEmpty) {
         buffer.writeln('Question: ${outcome.prompt.trim()}');
       }
@@ -108,12 +108,12 @@ class ResultShareService {
     }
 
     buffer.writeln();
-    buffer.write('Decided with Help Me Decide #HelpMeDecide');
+    buffer.write('Scored with ScoreThis #ScoreThis');
     return buffer.toString();
   }
 
   String formatShareSubject(DecisionOutcome outcome) {
-    return 'Help Me Decide: ${outcome.templateName} — ${outcome.winningChoice}';
+    return 'ScoreThis: ${outcome.templateName} — ${outcome.winningChoice}';
   }
 
   Uri buildPlatformUri(SocialPlatform platform, String shareText) {
@@ -137,7 +137,7 @@ class ResultShareService {
           'www.facebook.com',
           '/sharer/sharer.php',
           <String, String>{
-            'u': 'https://helpmedecide.app',
+            'u': 'https://scorethis.app',
             'quote': shareText,
           },
         );
@@ -178,7 +178,7 @@ class ResultShareService {
             XFile.fromData(
               cardImageBytes,
               mimeType: 'image/png',
-              name: 'help_me_decide_result.png',
+              name: 'scorethis_result.png',
             ),
           ]
         : null;

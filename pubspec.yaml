@@ -1,5 +1,5 @@
-name: help_me_decide
-description: "Daily decision-making Flutter app powered by the Gemini Decisions API (gemini-decision-1)."
+name: score_this
+description: "ScoreThis — AI decision-making and scoring Flutter app powered by the Gemini Decisions API (gemini-decision-1)."
 publish_to: 'none'
 version: 0.2.0+2
 

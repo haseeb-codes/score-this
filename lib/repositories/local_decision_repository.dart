@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../models/decision_outcome.dart';
@@ -13,6 +14,7 @@ class LocalDecisionRepository implements DecisionRepository {
   static const String _seededV2Key = 'starter_templates_seeded_v2';
   static const String _storageModeKey = 'preferred_storage_mode';
   static const String _customApiKeyKey = 'custom_gemini_api_key';
+  static const String _themeModeKey = 'preferred_theme_mode';
 
   Box<String>? _templatesBox;
   Box<String>? _historyBox;
@@ -85,6 +87,18 @@ class LocalDecisionRepository implements DecisionRepository {
 
   Future<void> setSavedStorageMode(StorageMode mode) async {
     await _requireSettingsBox.put(_storageModeKey, mode.storageKey);
+  }
+
+  /// Returns the user's saved app theme mode, defaulting to [ThemeMode.light].
+  ThemeMode getSavedThemeMode() {
+    final raw = _settingsBox?.get(_themeModeKey);
+    if (raw == 'dark') return ThemeMode.dark;
+    return ThemeMode.light;
+  }
+
+  Future<void> setSavedThemeMode(ThemeMode mode) async {
+    final value = mode == ThemeMode.dark ? 'dark' : 'light';
+    await _requireSettingsBox.put(_themeModeKey, value);
   }
 
   /// Returns the user's locally saved Gemini API key, or null if not set.

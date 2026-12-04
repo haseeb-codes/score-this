@@ -1,11 +1,11 @@
 {
-    "name": "Help Me Decide",
-    "short_name": "Help Me Decide",
+    "name": "ScoreThis",
+    "short_name": "ScoreThis",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#2563EB",
     "theme_color": "#2563EB",
-    "description": "Daily decision-making app powered by the Gemini Decisions API (gemini-decision-1).",
+    "description": "ScoreThis — AI decision-making and scoring app powered by the Gemini Decisions API (gemini-decision-1).",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

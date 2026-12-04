@@ -470,7 +470,7 @@ class _ShareableResultCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Help Me Decide',
+                      'ScoreThis',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colorScheme.onPrimary,
                         fontWeight: FontWeight.w800,

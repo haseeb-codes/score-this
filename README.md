@@ -1,6 +1,6 @@
-# Help Me Decide
+# ScoreThis
 
-An Android-first daily decision-making Flutter app powered by the **Gemini Decisions API (`gemini-decision-1`)**.
+An Android-first AI decision-making and scoring Flutter app powered by the **Gemini Decisions API (`gemini-decision-1`)**.
 
 ## Features (v0.2.0)
 
@@ -77,7 +77,7 @@ In **New Template** (or from the **JSON** button on the Home screen), you can lo
 
 ## Optional Firebase Sync Setup
 
-1. Create an Android app in Firebase Console with application ID `com.helpmedecide.help_me_decide`.
+1. Create an Android app in Firebase Console with application ID `com.scorethis.app`.
 2. Enable **Anonymous Authentication** (and/or Google Auth) and **Cloud Firestore**.
 3. Place `google-services.json` in `android/app/google-services.json`.
 4. Open the Storage sheet in the app's top bar and switch to **Firebase Cloud Sync**.

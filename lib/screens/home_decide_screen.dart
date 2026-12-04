@@ -28,6 +28,8 @@ class HomeDecideScreen extends StatefulWidget {
   final ImageInputService imageInputService;
   final ResultShareService shareService;
   final int initialTabIndex;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode mode)? onThemeModeChanged;
 
   const HomeDecideScreen({
     super.key,
@@ -38,6 +40,8 @@ class HomeDecideScreen extends StatefulWidget {
     required this.imageInputService,
     this.shareService = const ResultShareService(),
     this.initialTabIndex = 0,
+    this.themeMode = ThemeMode.light,
+    this.onThemeModeChanged,
   });
 
   @override
@@ -488,6 +492,8 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
         onSaveApiKey: (apiKey) async {
           await widget.localRepository.setCustomApiKey(apiKey);
         },
+        currentThemeMode: widget.themeMode,
+        onThemeModeChanged: widget.onThemeModeChanged,
       ),
     );
     if (mounted) {
@@ -528,10 +534,28 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Help Me Decide',
+          'ScoreThis',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
+          if (widget.onThemeModeChanged != null)
+            IconButton(
+              tooltip: widget.themeMode == ThemeMode.dark
+                  ? 'Switch to Light Mode'
+                  : 'Switch to Dark Mode',
+              onPressed: () {
+                final next = widget.themeMode == ThemeMode.dark
+                    ? ThemeMode.light
+                    : ThemeMode.dark;
+                widget.onThemeModeChanged!(next);
+              },
+              icon: Icon(
+                widget.themeMode == ThemeMode.dark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
           IconButton(
             tooltip: widget.decisionsService.hasApiKey
                 ? 'Gemini API key configured'

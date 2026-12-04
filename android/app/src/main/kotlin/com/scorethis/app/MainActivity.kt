@@ -1,4 +1,4 @@
-package com.helpmedecide.help_me_decide
+package com.scorethis.app
 
 import io.flutter.embedding.android.FlutterActivity
 

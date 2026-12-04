@@ -26,6 +26,7 @@ Future<void> main() async {
       (savedMode == StorageMode.firebase && firebaseReady)
           ? StorageMode.firebase
           : StorageMode.local;
+  final initialThemeMode = localRepository.getSavedThemeMode();
 
   final decisionsService = GeminiDecisionsService(
     apiKeyProvider: localRepository.getCustomApiKey,
@@ -33,31 +34,57 @@ Future<void> main() async {
   final imageInputService = ImageInputService();
 
   runApp(
-    HelpMeDecideApp(
+    ScoreThisApp(
       localRepository: localRepository,
       firebaseRepository: firebaseRepository,
       initialStorageMode: initialMode,
+      initialThemeMode: initialThemeMode,
       decisionsService: decisionsService,
       imageInputService: imageInputService,
     ),
   );
 }
 
-class HelpMeDecideApp extends StatelessWidget {
+class ScoreThisApp extends StatefulWidget {
   final LocalDecisionRepository localRepository;
   final FirebaseDecisionRepository firebaseRepository;
   final StorageMode initialStorageMode;
+  final ThemeMode initialThemeMode;
   final GeminiDecisionsService decisionsService;
   final ImageInputService imageInputService;
 
-  const HelpMeDecideApp({
+  const ScoreThisApp({
     super.key,
     required this.localRepository,
     required this.firebaseRepository,
     required this.initialStorageMode,
+    this.initialThemeMode = ThemeMode.light,
     required this.decisionsService,
     required this.imageInputService,
   });
+
+  @override
+  State<ScoreThisApp> createState() => _ScoreThisAppState();
+}
+
+class _ScoreThisAppState extends State<ScoreThisApp> {
+  late ThemeMode _themeMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = widget.initialThemeMode == ThemeMode.dark
+        ? ThemeMode.dark
+        : ThemeMode.light;
+  }
+
+  Future<void> _handleThemeModeChanged(ThemeMode nextMode) async {
+    final normalized =
+        nextMode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
+    if (_themeMode == normalized) return;
+    setState(() => _themeMode = normalized);
+    await widget.localRepository.setSavedThemeMode(normalized);
+  }
 
   ThemeData _buildTheme(Brightness brightness) {
     final colorScheme = ColorScheme.fromSeed(
@@ -96,17 +123,19 @@ class HelpMeDecideApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Help Me Decide',
+      title: 'ScoreThis',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: _themeMode,
       home: HomeDecideScreen(
-        localRepository: localRepository,
-        firebaseRepository: firebaseRepository,
-        initialStorageMode: initialStorageMode,
-        decisionsService: decisionsService,
-        imageInputService: imageInputService,
+        localRepository: widget.localRepository,
+        firebaseRepository: widget.firebaseRepository,
+        initialStorageMode: widget.initialStorageMode,
+        decisionsService: widget.decisionsService,
+        imageInputService: widget.imageInputService,
+        themeMode: _themeMode,
+        onThemeModeChanged: _handleThemeModeChanged,
       ),
     );
   }

@@ -29,6 +29,17 @@ subprojects {
     }
 }
 subprojects {
+    if (project.name != "app") {
+        afterEvaluate {
+            val androidExt = extensions.findByName("android")
+            if (androidExt != null) {
+                val setter = androidExt.javaClass.methods.firstOrNull {
+                    it.name == "setNdkVersion" && it.parameterCount == 1
+                }
+                setter?.invoke(androidExt, "27.0.12077973")
+            }
+        }
+    }
     project.evaluationDependsOn(":app")
 }
 

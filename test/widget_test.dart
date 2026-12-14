@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:score_this/models/ai_model_config.dart';
 import 'package:score_this/models/decision_outcome.dart';
 import 'package:score_this/models/decision_template.dart';
 import 'package:score_this/repositories/decision_repository.dart';
@@ -14,6 +15,7 @@ import 'package:score_this/screens/compare_responses_screen.dart';
 import 'package:score_this/screens/home_decide_screen.dart';
 import 'package:score_this/screens/image_crop_screen.dart';
 import 'package:score_this/screens/result_screen.dart';
+import 'package:score_this/screens/run_decision_screen.dart';
 import 'package:score_this/screens/template_builder_screen.dart';
 import 'package:score_this/services/gemini_decisions_service.dart';
 import 'package:score_this/services/image_input_service.dart';
@@ -74,23 +76,661 @@ void main() {
       expect(overLimit.isValid, isFalse);
     });
 
-    test('Starter templates match v0.2 pre-stored library specification', () {
+    test('Starter templates match pre-stored image & text library specification',
+        () {
       final starters = DecisionRepository.buildStarterTemplates();
-      expect(starters.length, equals(6));
+      expect(starters.length, equals(34));
+      expect(
+        starters.where((t) => t.mediaType == MediaType.image).length,
+        equals(24),
+      );
+      expect(
+        starters.where((t) => t.mediaType == MediaType.text).length,
+        equals(10),
+      );
+      expect(
+        starters.map((t) => t.id).toSet().length,
+        equals(starters.length),
+      );
 
-      expect(starters[0].name, equals('Daily Priority Check'));
-      expect(starters[0].mediaType, equals(MediaType.text));
-      expect(starters[0].questionType, equals(QuestionType.trueFalse));
+      final faceTemplate = starters[0];
+      expect(faceTemplate.id, equals('starter_face_analysis'));
+      expect(faceTemplate.name, equals('Face Score & Analysis'));
+      expect(faceTemplate.description, isNotNull);
+      expect(faceTemplate.mediaType, equals(MediaType.image));
+      expect(faceTemplate.isMultiQuestion, isTrue);
+      expect(faceTemplate.isValid, isTrue);
+      expect(faceTemplate.questions.length, equals(36));
 
-      expect(starters[1].name, equals('What to Eat / Do Next'));
-      expect(starters[1].mediaType, equals(MediaType.text));
-      expect(starters[1].questionType, equals(QuestionType.multipleChoice));
-      expect(starters[1].effectiveOptions.length, equals(4));
+      final byId = {for (final q in faceTemplate.questions) q.id: q};
+      expect(byId['has_face']!.questionType, equals(QuestionType.trueFalse));
+      expect(byId['age_bracket']!.questionType, equals(QuestionType.multipleChoice));
+      expect(byId['age_bracket']!.effectiveOptions.length, equals(29));
+      expect(byId['ethnicity']!.questionType, equals(QuestionType.multipleChoice));
+      expect(byId['ethnicity']!.effectiveOptions.length, equals(78));
+      expect(
+        byId['ethnicity']!.optionCriteria?['West African'],
+        contains('Nigerian, Ghanaian, Senegalese'),
+      );
+      expect(byId['beauty_score']!.questionType, equals(QuestionType.score));
+      expect(byId['beauty_score']!.effectiveOptions.length, equals(5));
+      expect(
+        byId['pakistani_ethnolinguistic_group']!.effectiveOptions.length,
+        equals(13),
+      );
+      expect(byId['neuroticism']!.questionType, equals(QuestionType.score));
 
-      expect(starters[2].name, equals('Photo Choice Helper'));
-      expect(starters[2].mediaType, equals(MediaType.image));
-      expect(starters[2].questionType, equals(QuestionType.multipleChoice));
-      expect(starters[2].effectiveOptions.length, equals(3));
+      final duoTemplate = starters[1];
+      expect(duoTemplate.id, equals('starter_duo_face_off'));
+      expect(duoTemplate.name, equals('Duo Face-Off: Left vs Right'));
+      expect(duoTemplate.description, isNotNull);
+      expect(duoTemplate.description, contains('left-vs-right showdown'));
+      expect(duoTemplate.mediaType, equals(MediaType.image));
+      expect(duoTemplate.isMultiQuestion, isTrue);
+      expect(duoTemplate.isValid, isTrue);
+      expect(duoTemplate.questions.length, equals(29));
+
+      final duoById = {for (final q in duoTemplate.questions) q.id: q};
+      expect(
+        duoById['two_faces_present']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        duoById['faces_clearly_visible']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        duoById['gender_composition']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        duoById['perceived_orientation_vibe']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        duoById['main_character_energy']!.optionCriteria?['Co-Leads'],
+        contains('co-lead'),
+      );
+      expect(
+        duoById['life_of_the_party']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(
+        duoById['cat_person_vs_dog_person']!.title,
+        equals('Cat Person vs Dog Person'),
+      );
+      expect(
+        duoById['cat_person_vs_dog_person']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        duoById['cat_person_vs_dog_person']!
+            .optionCriteria?['Left Cat Person / Right Dog Person'],
+        contains('cat-person energy'),
+      );
+
+      final mealTemplate = starters[2];
+      expect(mealTemplate.id, equals('starter_meal_critic'));
+      expect(mealTemplate.name, equals('Plate Critic & Food Vibe'));
+      expect(mealTemplate.description, isNotNull);
+      expect(mealTemplate.description, contains('foodie verdict'));
+      expect(mealTemplate.mediaType, equals(MediaType.image));
+      expect(mealTemplate.isMultiQuestion, isTrue);
+      expect(mealTemplate.isValid, isTrue);
+      expect(mealTemplate.questions.length, equals(17));
+
+      final mealById = {for (final q in mealTemplate.questions) q.id: q};
+      expect(mealById['has_food']!.questionType, equals(QuestionType.trueFalse));
+      expect(
+        mealById['appetizing_appeal']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        mealById['appetizing_appeal']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(mealById['meal_category']!.effectiveOptions.length, equals(8));
+      expect(mealById['cuisine_style']!.effectiveOptions.length, equals(8));
+      expect(
+        mealById['calorie_density_estimate']!.optionCriteria?['250–500 kcal'],
+        contains('Light meal'),
+      );
+      expect(
+        mealById['eaten_alone_or_with_company']!.effectiveOptions.length,
+        equals(4),
+      );
+
+      final pizzaTemplate = starters[3];
+      expect(pizzaTemplate.id, equals('starter_pizza_judge'));
+      expect(pizzaTemplate.name, equals('Pizza Judge & Crust Verdict'));
+      expect(pizzaTemplate.description, isNotNull);
+      expect(pizzaTemplate.description, contains('whole pie on trial'));
+      expect(pizzaTemplate.mediaType, equals(MediaType.image));
+      expect(pizzaTemplate.isMultiQuestion, isTrue);
+      expect(pizzaTemplate.isValid, isTrue);
+      expect(pizzaTemplate.questions.length, equals(14));
+
+      final pizzaById = {for (final q in pizzaTemplate.questions) q.id: q};
+      expect(pizzaById['has_pizza']!.questionType, equals(QuestionType.trueFalse));
+      expect(
+        pizzaById['cheese_pull_and_melt_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        pizzaById['cheese_pull_and_melt_score']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(pizzaById['pizza_style']!.effectiveOptions.length, equals(7));
+      expect(pizzaById['topping_profile']!.effectiveOptions.length, equals(8));
+      expect(
+        pizzaById['pineapple_controversy_detector']!
+            .optionCriteria?['Pineapple-Free'],
+        contains('pizza purists'),
+      );
+      expect(
+        pizzaById['pizza_personality_vibe']!.effectiveOptions.length,
+        equals(6),
+      );
+
+      final fitTemplate = starters[4];
+      expect(fitTemplate.id, equals('starter_fit_check_studio'));
+      expect(fitTemplate.name, equals('Fit Check & Drip Verdict'));
+      expect(fitTemplate.description, isNotNull);
+      expect(fitTemplate.description, contains('wardrobe breakdown'));
+      expect(fitTemplate.mediaType, equals(MediaType.image));
+      expect(fitTemplate.isMultiQuestion, isTrue);
+      expect(fitTemplate.isValid, isTrue);
+      expect(fitTemplate.questions.length, equals(14));
+
+      final fitById = {for (final q in fitTemplate.questions) q.id: q};
+      expect(
+        fitById['has_person_outfit']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        fitById['overall_style_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        fitById['overall_style_score']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(
+        fitById['dressing_style_category']!.effectiveOptions.length,
+        equals(8),
+      );
+      expect(
+        fitById['occasion_readiness']!.effectiveOptions.length,
+        equals(7),
+      );
+      expect(
+        fitById['prep_time_estimate']!
+            .optionCriteria?['Full Production (1 hr+)'],
+        contains('steamed fabric'),
+      );
+      expect(
+        fitById['wardrobe_personality']!.effectiveOptions.length,
+        equals(6),
+      );
+
+      final sigTemplate = starters[5];
+      expect(sigTemplate.id, equals('starter_signature_decoder'));
+      expect(sigTemplate.name, equals('Signature Decoder & Autograph Vibe'));
+      expect(sigTemplate.description, isNotNull);
+      expect(sigTemplate.description, contains('decode its ink'));
+      expect(sigTemplate.mediaType, equals(MediaType.image));
+      expect(sigTemplate.isMultiQuestion, isTrue);
+      expect(sigTemplate.isValid, isTrue);
+      expect(sigTemplate.questions.length, equals(15));
+
+      final sigById = {for (final q in sigTemplate.questions) q.id: q};
+      expect(
+        sigById['has_signature']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        sigById['legibility_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(sigById['legibility_score']!.effectiveOptions.length, equals(5));
+      expect(sigById['slant_direction']!.effectiveOptions.length, equals(5));
+      expect(
+        sigById['signature_structure_type']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        sigById['archetype_vibe']!.optionCriteria?['The CEO Executive'],
+        contains('million-dollar deals'),
+      );
+      expect(
+        sigById['forgery_difficulty_verdict']!
+            .optionCriteria?['Fort Knox (Impossible)'],
+        contains('impossible to fake'),
+      );
+      expect(
+        sigById['signer_personality_impression']!.effectiveOptions.length,
+        equals(5),
+      );
+
+      final coupleTemplate = starters[6];
+      expect(coupleTemplate.id, equals('starter_couple_chemistry'));
+      expect(coupleTemplate.name, equals('Couple Chemistry & Spark Check'));
+      expect(coupleTemplate.description, isNotNull);
+      expect(coupleTemplate.description, contains('read the spark'));
+      expect(coupleTemplate.mediaType, equals(MediaType.image));
+      expect(coupleTemplate.isMultiQuestion, isTrue);
+      expect(coupleTemplate.isValid, isTrue);
+      expect(coupleTemplate.questions.length, equals(13));
+
+      final coupleById = {for (final q in coupleTemplate.questions) q.id: q};
+      expect(
+        coupleById['two_people_present']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        coupleById['overall_chemistry_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        coupleById['overall_chemistry_score']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(
+        coupleById['relationship_stage_vibe']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        coupleById['couple_archetype']!
+            .optionCriteria?['Golden Retriever & Black Cat'],
+        contains('bright, bubbly'),
+      );
+      expect(
+        coupleById['couple_archetype']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        coupleById['cat_person_vs_dog_person']!.title,
+        equals('Cat Person vs Dog Person'),
+      );
+      expect(
+        coupleById['cat_person_vs_dog_person']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        coupleById['cat_person_vs_dog_person']!
+            .optionCriteria?['Left Dog Person / Right Cat Person'],
+        contains('dog person'),
+      );
+
+      final dogTemplate = starters[7];
+      expect(dogTemplate.id, equals('starter_dog_rater'));
+      expect(dogTemplate.name, equals('Good Boy / Girl & Pup Verdict'));
+      expect(dogTemplate.description, isNotNull);
+      expect(dogTemplate.description, contains('14/10 pup report'));
+      expect(dogTemplate.mediaType, equals(MediaType.image));
+      expect(dogTemplate.isMultiQuestion, isTrue);
+      expect(dogTemplate.isValid, isTrue);
+      expect(dogTemplate.questions.length, equals(11));
+
+      final dogById = {for (final q in dogTemplate.questions) q.id: q};
+      expect(dogById['has_dog']!.questionType, equals(QuestionType.trueFalse));
+      expect(
+        dogById['good_boy_girl_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        dogById['good_boy_girl_score']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(
+        dogById['breed_category_impression']!.effectiveOptions.length,
+        equals(7),
+      );
+      expect(
+        dogById['size_class']!.optionCriteria?['Tiny / Teacup (<5 kg)'],
+        contains('handbag'),
+      );
+      expect(
+        dogById['dog_job_title']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        dogById['treat_motivation_verdict']!.effectiveOptions.length,
+        equals(5),
+      );
+
+      final catTemplate = starters[8];
+      expect(catTemplate.id, equals('starter_cat_overlord'));
+      expect(catTemplate.name, equals('Cat Loaf & Feline Overlord Verdict'));
+      expect(catTemplate.description, isNotNull);
+      expect(catTemplate.description, contains('royal feline audit'));
+      expect(catTemplate.mediaType, equals(MediaType.image));
+      expect(catTemplate.isMultiQuestion, isTrue);
+      expect(catTemplate.isValid, isTrue);
+      expect(catTemplate.questions.length, equals(11));
+
+      final catById = {for (final q in catTemplate.questions) q.id: q};
+      expect(catById['has_cat']!.questionType, equals(QuestionType.trueFalse));
+      expect(
+        catById['judgment_and_attitude_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        catById['judgment_and_attitude_score']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(catById['cat_breed_type']!.effectiveOptions.length, equals(9));
+      expect(catById['cat_coat_pattern']!.effectiveOptions.length, equals(8));
+      expect(
+        catById['cat_coat_pattern']!.optionCriteria?['Solid Black (Void)'],
+        contains('void cat'),
+      );
+      expect(
+        catById['human_servant_status']!.effectiveOptions.length,
+        equals(4),
+      );
+
+      final maleGymTemplate = starters[9];
+      expect(maleGymTemplate.id, equals('starter_male_gym_fitness'));
+      expect(maleGymTemplate.name, equals('Gym Physique & Gains Check (Men)'));
+      expect(maleGymTemplate.description, isNotNull);
+      expect(maleGymTemplate.description, contains('leg-day verdict'));
+      expect(maleGymTemplate.mediaType, equals(MediaType.image));
+      expect(maleGymTemplate.isMultiQuestion, isTrue);
+      expect(maleGymTemplate.isValid, isTrue);
+      expect(maleGymTemplate.questions.length, equals(12));
+
+      final maleGymById = {for (final q in maleGymTemplate.questions) q.id: q};
+      expect(
+        maleGymById['has_male_physique']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        maleGymById['muscularity_and_mass_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        maleGymById['estimated_body_fat_bracket']!
+            .optionCriteria?['10–14% (Athletic)'],
+        contains('Clear abs'),
+      );
+      expect(
+        maleGymById['strongest_muscle_group']!.effectiveOptions.length,
+        equals(8),
+      );
+      expect(
+        maleGymById['gym_bro_persona']!.effectiveOptions.length,
+        equals(6),
+      );
+
+      final femaleGymTemplate = starters[10];
+      expect(femaleGymTemplate.id, equals('starter_female_gym_fitness'));
+      expect(
+        femaleGymTemplate.name,
+        equals('Fitness Tone & Activewear Check (Women)'),
+      );
+      expect(femaleGymTemplate.description, isNotNull);
+      expect(femaleGymTemplate.description, contains('gym-girl persona'));
+      expect(femaleGymTemplate.mediaType, equals(MediaType.image));
+      expect(femaleGymTemplate.isMultiQuestion, isTrue);
+      expect(femaleGymTemplate.isValid, isTrue);
+      expect(femaleGymTemplate.questions.length, equals(12));
+
+      final femaleGymById = {
+        for (final q in femaleGymTemplate.questions) q.id: q,
+      };
+      expect(
+        femaleGymById['has_female_physique']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        femaleGymById['athletic_tone_and_definition']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        femaleGymById['estimated_body_fat_bracket']!
+            .optionCriteria?['16–20% (Athletic)'],
+        contains('11-line abs'),
+      );
+      expect(
+        femaleGymById['workout_vibe_prediction']!.effectiveOptions.length,
+        equals(6),
+      );
+      expect(
+        femaleGymById['gym_girl_persona']!.effectiveOptions.length,
+        equals(6),
+      );
+
+      final chaiTemplate = starters[11];
+      expect(chaiTemplate.id, equals('starter_chai_sommelier'));
+      expect(chaiTemplate.name, equals('Chai Critic & Tea Brew Verdict'));
+      expect(chaiTemplate.description, isNotNull);
+      expect(chaiTemplate.description, contains('kadak brew strength'));
+      expect(chaiTemplate.mediaType, equals(MediaType.image));
+      expect(chaiTemplate.isMultiQuestion, isTrue);
+      expect(chaiTemplate.isValid, isTrue);
+      expect(chaiTemplate.questions.length, equals(11));
+
+      final chaiById = {for (final q in chaiTemplate.questions) q.id: q};
+      expect(chaiById['has_tea']!.questionType, equals(QuestionType.trueFalse));
+      expect(
+        chaiById['brew_strength_and_color_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        chaiById['tea_style']!.optionCriteria?['Doodh Patti / Karak Chai'],
+        contains('caramel-brown'),
+      );
+      expect(chaiById['tea_style']!.effectiveOptions.length, equals(7));
+      expect(
+        chaiById['chai_personality_archetype']!.effectiveOptions.length,
+        equals(5),
+      );
+
+      final coffeeTemplate = starters[12];
+      expect(coffeeTemplate.id, equals('starter_coffee_barista_judge'));
+      expect(coffeeTemplate.name, equals('Barista Judge & Coffee Vibe'));
+      expect(coffeeTemplate.description, isNotNull);
+      expect(coffeeTemplate.description, contains('barista microfoam craft'));
+      expect(coffeeTemplate.mediaType, equals(MediaType.image));
+      expect(coffeeTemplate.isMultiQuestion, isTrue);
+      expect(coffeeTemplate.isValid, isTrue);
+      expect(coffeeTemplate.questions.length, equals(10));
+
+      final coffeeById = {for (final q in coffeeTemplate.questions) q.id: q};
+      expect(
+        coffeeById['has_coffee']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        coffeeById['barista_craft_and_foam_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        coffeeById['coffee_drink_type']!
+            .optionCriteria?['Iced Latte or Cold Brew'],
+        contains('over ice cubes'),
+      );
+      expect(
+        coffeeById['coffee_drink_type']!.effectiveOptions.length,
+        equals(7),
+      );
+      expect(
+        coffeeById['barista_approval_verdict']!.effectiveOptions.length,
+        equals(5),
+      );
+
+      final palmTemplate = starters[13];
+      expect(palmTemplate.id, equals('starter_palm_reader'));
+      expect(palmTemplate.name, equals('Palm Reader & Destiny Lines'));
+      expect(palmTemplate.description, isNotNull);
+      expect(palmTemplate.description, contains('palmistry reading'));
+      expect(palmTemplate.mediaType, equals(MediaType.image));
+      expect(palmTemplate.isMultiQuestion, isTrue);
+      expect(palmTemplate.isValid, isTrue);
+      expect(palmTemplate.questions.length, equals(14));
+
+      final palmById = {for (final q in palmTemplate.questions) q.id: q};
+      expect(
+        palmById['has_open_palm']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        palmById['line_depth_and_clarity_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        palmById['elemental_hand_shape']!.effectiveOptions.length,
+        equals(5),
+      );
+      expect(
+        palmById['heart_line_style']!.optionCriteria?['Simian / Merged Crease'],
+        contains('single horizontal crease'),
+      );
+      expect(
+        palmById['palmistry_destiny_archetype']!
+            .optionCriteria?['The Heart-on-Sleeve Romantic'],
+        contains('Venus mount'),
+      );
+      expect(
+        palmById['fortune_teller_playful_verdict']!.effectiveOptions.length,
+        equals(5),
+      );
+
+      final momOrDadTemplate = starters[14];
+      expect(momOrDadTemplate.id, equals('starter_mom_or_dad_lookalike'));
+      expect(
+        momOrDadTemplate.name,
+        equals('Mom or Dad Lookalike? (Family Match)'),
+      );
+      expect(momOrDadTemplate.mediaType, equals(MediaType.image));
+      expect(momOrDadTemplate.questions.length, equals(12));
+      final momOrDadById = {
+        for (final q in momOrDadTemplate.questions) q.id: q,
+      };
+      expect(
+        momOrDadById['three_family_faces_present']!.questionType,
+        equals(QuestionType.trueFalse),
+      );
+      expect(
+        momOrDadById['father_resemblance_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        momOrDadById['mother_resemblance_score']!.questionType,
+        equals(QuestionType.score),
+      );
+      expect(
+        momOrDadById['parent_positions']!
+            .optionCriteria?['Father Left / Mother Right'],
+        contains('father (male parent) is on the left'),
+      );
+      expect(
+        momOrDadById['overall_resemblance_winner']!.effectiveOptions.length,
+        equals(6),
+      );
+
+      final extraImageIds = <String>[
+        'starter_desk_setup_roast',
+        'starter_dating_profile_audit',
+        'starter_car_bike_vibe',
+        'starter_handwriting_decoder',
+        'starter_haircut_glowup',
+        'starter_sneaker_watch_flex',
+        'starter_photo_composition_critic',
+        'starter_home_chef_fridge',
+        'starter_houseplant_doctor',
+      ];
+      final textIds = <String>[
+        'starter_writing_analyzer',
+        'starter_interview_self_intro',
+        'starter_dm_tone_checker',
+        'starter_resume_bio_grader',
+        'starter_startup_pitch_judge',
+        'starter_red_green_flag',
+        'starter_excuse_apology_detector',
+        'starter_work_message_polish',
+        'starter_story_dream_rater',
+        'starter_purchase_regret_predictor',
+      ];
+
+      final byTemplateId = {for (final t in starters) t.id: t};
+      for (final id in extraImageIds) {
+        final tpl = byTemplateId[id];
+        expect(tpl, isNotNull, reason: 'Missing image starter $id');
+        expect(tpl!.mediaType, equals(MediaType.image));
+        expect(tpl.description, isNotNull);
+        expect(tpl.isMultiQuestion, isTrue);
+      }
+      for (final id in textIds) {
+        final tpl = byTemplateId[id];
+        expect(tpl, isNotNull, reason: 'Missing text starter $id');
+        expect(tpl!.mediaType, equals(MediaType.text));
+        expect(tpl.description, isNotNull);
+        expect(tpl.isMultiQuestion, isTrue);
+      }
+
+      final writingTpl = byTemplateId['starter_writing_analyzer']!;
+      expect(writingTpl.name, equals('Writing X-Ray & Style Critic'));
+      expect(writingTpl.questions.length, equals(19));
+      final writingById = {for (final q in writingTpl.questions) q.id: q};
+      expect(
+        writingById['writing_genre_type']!.effectiveOptions.length,
+        equals(11),
+      );
+      expect(
+        writingById['ai_vs_human_vibe']!.optionCriteria?['Unmistakably Human'],
+        contains('Natural quirks'),
+      );
+
+      for (final tpl in starters) {
+        expect(tpl.isValid, isTrue, reason: 'Template ${tpl.id} must be valid');
+        expect(
+          tpl.description?.trim().isNotEmpty,
+          isTrue,
+          reason: 'Template ${tpl.id} must have a description',
+        );
+        for (final q in tpl.questions) {
+          expect(
+            q.isValid,
+            isTrue,
+            reason: 'Question ${tpl.id}/${q.id} must be valid',
+          );
+          final uniqueLower =
+              q.effectiveOptions.map((o) => o.toLowerCase()).toSet();
+          expect(
+            uniqueLower.length,
+            equals(q.effectiveOptions.length),
+            reason: 'Question ${tpl.id}/${q.id} must have unique options',
+          );
+        }
+
+        // Verify raw storage JSON round-trip and TemplateJsonCodec round-trip
+        final restored = DecisionTemplate.fromRawJson(tpl.toRawJson());
+        expect(restored.questions.length, equals(tpl.questions.length));
+        expect(restored.description, equals(tpl.description));
+        expect(restored.sampleImageAssets, equals(tpl.sampleImageAssets));
+        expect(restored.isValid, isTrue);
+
+        // Every bundled sample image path must exist on disk
+        for (final assetPath in tpl.sampleImageAssets) {
+          expect(
+            File(assetPath).existsSync(),
+            isTrue,
+            reason: 'Missing bundled sample image asset: $assetPath',
+          );
+        }
+
+        final exported = TemplateJsonCodec.encodeTemplate(tpl);
+        final reparsed = TemplateJsonCodec.parseTemplates(exported).single;
+        expect(reparsed.questions.length, equals(tpl.questions.length));
+        expect(reparsed.description, equals(tpl.description));
+        expect(reparsed.isValid, isTrue);
+      }
+
+      final templatesWithSampleImages =
+          starters.where((t) => t.sampleImageAssets.isNotEmpty).toList();
+      expect(templatesWithSampleImages.length, equals(13));
 
       expect(starters.every((t) => DecisionRepository.isStarterTemplateId(t.id)),
           isTrue);
@@ -122,7 +762,13 @@ void main() {
   group('GeminiDecisionsService', () {
     test('throws clear error when GEMINI_API_KEY is missing', () async {
       final service = GeminiDecisionsService(apiKey: '');
-      final template = DecisionRepository.buildStarterTemplates().first;
+      final template = DecisionTemplate(
+        id: 'test_missing_key',
+        name: 'Quick Check',
+        prompt: 'Should I do this task right now?',
+        mediaType: MediaType.text,
+        questionType: QuestionType.trueFalse,
+      );
 
       await expectLater(
         service.evaluate(template: template, textInput: 'Finish tax form'),
@@ -162,7 +808,13 @@ void main() {
         apiKey: 'test-key',
         httpClient: mockClient,
       );
-      final template = DecisionRepository.buildStarterTemplates().first;
+      final template = DecisionTemplate(
+        id: 'test_noul_text',
+        name: 'Priority Check',
+        prompt: 'Should I do this task right now?',
+        mediaType: MediaType.text,
+        questionType: QuestionType.trueFalse,
+      );
       final outcome = await service.evaluate(
         template: template,
         textInput: 'Reply to urgent client email before lunch',
@@ -214,7 +866,18 @@ void main() {
         apiKey: 'test-key',
         httpClient: mockClient,
       );
-      final photoTemplate = DecisionRepository.buildStarterTemplates()[2];
+      final photoTemplate = DecisionTemplate(
+        id: 'test_photo_choice',
+        name: 'Photo Choice Helper',
+        prompt: 'Which option in this photo is the best fit?',
+        mediaType: MediaType.image,
+        questionType: QuestionType.multipleChoice,
+        options: const <String>[
+          'Option A (First / Left)',
+          'Option B (Second / Middle)',
+          'Option C (Third / Right)',
+        ],
+      );
       final fakeJpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]);
 
       final outcome = await service.evaluate(
@@ -244,7 +907,7 @@ void main() {
 
   group('UI Widgets', () {
     testWidgets(
-      'MediaModeSelector enables Text/Picture and disables Audio/Video with Not available badge',
+      'MediaModeSelector shows clean Text and Photo options without disabled clutter',
       (tester) async {
         MediaType current = MediaType.text;
 
@@ -264,27 +927,44 @@ void main() {
         );
 
         expect(find.text('Text'), findsOneWidget);
-        expect(find.text('Picture'), findsOneWidget);
-        expect(find.text('Audio'), findsOneWidget);
-        expect(find.text('Video'), findsOneWidget);
-        expect(find.text('Not available'), findsNWidgets(2));
+        expect(find.text('Photo'), findsOneWidget);
+        expect(find.text('Audio'), findsNothing);
+        expect(find.text('Video'), findsNothing);
+        expect(find.text('Not available'), findsNothing);
 
-        // Tapping Picture switches selection
-        await tester.tap(find.text('Picture'));
+        // Tapping Photo switches selection
+        await tester.tap(find.text('Photo'));
         await tester.pumpAndSettle();
         expect(current, equals(MediaType.image));
 
-        // Tapping Audio does not switch selection (disabled & muted)
-        await tester.tap(find.text('Audio'), warnIfMissed: false);
+        // Tapping Text switches back
+        await tester.tap(find.text('Text'));
         await tester.pumpAndSettle();
-        expect(current, equals(MediaType.image));
+        expect(current, equals(MediaType.text));
+      },
+    );
 
-        // Verify disabled cards use Opacity(0.45)
-        final opacities = tester.widgetList<Opacity>(find.byType(Opacity));
-        expect(
-          opacities.where((o) => (o.opacity - 0.45).abs() < 0.001).length,
-          equals(2),
+    testWidgets(
+      'RunDecisionScreen hides MediaModeSelector for image templates',
+      (tester) async {
+        final imageTemplate = DecisionRepository.buildStarterTemplates().first;
+        expect(imageTemplate.mediaType, equals(MediaType.image));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RunDecisionScreen(
+              template: imageTemplate,
+              repository: _InMemoryLocalDecisionRepository(),
+              decisionsService: GeminiDecisionsService(apiKey: 'test-key'),
+              imageInputService: ImageInputService(),
+              initialTemplateHistory: const <DecisionOutcome>[],
+              onOpenApiSettings: () async {},
+            ),
+          ),
         );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MediaModeSelector), findsNothing);
       },
     );
 
@@ -337,6 +1017,11 @@ void main() {
       expect(find.text('Cook something quick'), findsNWidgets(2));
       expect(find.text('58%'), findsNWidgets(2));
       expect(find.text('Order delivery'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Take a short walk'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Take a short walk'), findsOneWidget);
       expect(find.text('Decide Again'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
@@ -351,6 +1036,8 @@ void main() {
           ),
         );
 
+        await tester.tap(find.byKey(const Key('builder_more_menu')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Load JSON'));
         await tester.pumpAndSettle();
 
@@ -678,7 +1365,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Compare'), findsOneWidget);
-        expect(find.text('Compare with previous responses'), findsOneWidget);
+        expect(
+          find.textContaining('Compare with previous responses'),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('Compare'));
         await tester.pumpAndSettle();
@@ -819,7 +1509,13 @@ void main() {
       );
       expect(service.hasApiKey, isTrue);
 
-      final template = DecisionRepository.buildStarterTemplates().first;
+      final template = DecisionTemplate(
+        id: 'test_custom_key',
+        name: 'Custom Key Check',
+        prompt: 'Should I proceed?',
+        mediaType: MediaType.text,
+        questionType: QuestionType.trueFalse,
+      );
       await service.evaluate(template: template, textInput: 'Test prompt');
       expect(sentHeaderKey, equals('user-custom-key-123'));
 
@@ -1153,7 +1849,18 @@ void main() {
         apiKey: 'test-key',
         httpClient: mockClient,
       );
-      final photoTemplate = DecisionRepository.buildStarterTemplates()[2];
+      final photoTemplate = DecisionTemplate(
+        id: 'test_photo_attach',
+        name: 'Photo Choice Helper',
+        prompt: 'Which option in this photo is the best fit?',
+        mediaType: MediaType.image,
+        questionType: QuestionType.multipleChoice,
+        options: const <String>[
+          'Option A (First / Left)',
+          'Option B (Second / Middle)',
+          'Option C (Third / Right)',
+        ],
+      );
       final outcome = await service.evaluate(
         template: photoTemplate,
         imageBytes: validPngBytes,
@@ -1289,10 +1996,24 @@ void main() {
         await tester.tap(find.text('Portrait QA Suite'));
         await tester.pumpAndSettle();
 
+        // Scroll down past the input-first photo zone to the questions summary
+        await tester.scrollUntilVisible(
+          find.text('Portrait QA Suite (3 questions)'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Portrait QA Suite (3 questions)'), findsOneWidget);
-        expect(find.text('+2 more'), findsOneWidget);
 
         // Tap the second question ("Expression") to open the detail pop-up
+        await tester.scrollUntilVisible(
+          find.text('Expression'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Expression'));
+        await tester.pumpAndSettle();
+        expect(find.text('+2 more'), findsOneWidget);
+
         await tester.tap(find.text('Expression'));
         await tester.pumpAndSettle();
 
@@ -1398,9 +2119,10 @@ void main() {
           findsOneWidget,
         );
 
-        // Pre-stored templates are shown on Templates tab
-        expect(find.text('Daily Priority Check'), findsOneWidget);
-        expect(find.text('Pre-stored'), findsWidgets);
+        // Starter templates and Quick Start card are shown on Templates tab
+        expect(find.text('Try your first decision'), findsOneWidget);
+        expect(find.text('Face Score & Analysis'), findsOneWidget);
+        expect(find.text('Photo • 36 questions'), findsOneWidget);
 
         // Switch to Recent tab (empty state)
         await tester.tap(
@@ -1560,6 +2282,11 @@ class _InMemoryLocalDecisionRepository extends LocalDecisionRepository {
   final List<DecisionOutcome> _history;
   StorageMode _mode = StorageMode.local;
   String? _customApiKey;
+  String? _customChatApiKey;
+  AiProvider _decisionProvider = AiProvider.gemini;
+  String? _decisionModel;
+  AiProvider _chatProvider = AiProvider.gemini;
+  String? _chatModel;
 
   _InMemoryLocalDecisionRepository({
     List<DecisionTemplate>? initialTemplates,
@@ -1582,6 +2309,46 @@ class _InMemoryLocalDecisionRepository extends LocalDecisionRepository {
   @override
   Future<void> setCustomApiKey(String? apiKey) async {
     _customApiKey = apiKey;
+  }
+
+  @override
+  String? getCustomChatApiKey() => _customChatApiKey;
+
+  @override
+  Future<void> setCustomChatApiKey(String? apiKey) async {
+    _customChatApiKey = apiKey;
+  }
+
+  @override
+  AiProvider getDecisionProvider() => _decisionProvider;
+
+  @override
+  Future<void> setDecisionProvider(AiProvider provider) async {
+    _decisionProvider = provider;
+  }
+
+  @override
+  String? getDecisionModel() => _decisionModel;
+
+  @override
+  Future<void> setDecisionModel(String? modelId) async {
+    _decisionModel = modelId;
+  }
+
+  @override
+  AiProvider getChatProvider() => _chatProvider;
+
+  @override
+  Future<void> setChatProvider(AiProvider provider) async {
+    _chatProvider = provider;
+  }
+
+  @override
+  String? getChatModel() => _chatModel;
+
+  @override
+  Future<void> setChatModel(String? modelId) async {
+    _chatModel = modelId;
   }
 
   @override

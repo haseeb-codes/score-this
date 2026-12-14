@@ -8,6 +8,7 @@ class RecentTabView extends StatefulWidget {
   final int Function(String templateId) runCountForTemplate;
   final Future<void> Function() onRefresh;
   final ValueChanged<DecisionOutcome> onOpenOutcome;
+  final ValueChanged<DecisionOutcome>? onDiscussOutcome;
   final ValueChanged<DecisionOutcome> onShareOutcome;
   final ValueChanged<DecisionOutcome> onDeleteOutcome;
   final ValueChanged<DecisionOutcome> onCompareTemplate;
@@ -20,6 +21,7 @@ class RecentTabView extends StatefulWidget {
     required this.runCountForTemplate,
     required this.onRefresh,
     required this.onOpenOutcome,
+    this.onDiscussOutcome,
     required this.onShareOutcome,
     required this.onDeleteOutcome,
     required this.onCompareTemplate,
@@ -154,35 +156,45 @@ class _RecentTabViewState extends State<RecentTabView> {
           if (widget.history.isEmpty) ...[
             const SizedBox(height: 24),
             Container(
-              padding: const EdgeInsets.all(26),
+              padding: const EdgeInsets.all(28),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: colorScheme.outlineVariant),
+                color: theme.brightness == Brightness.light
+                    ? Colors.white
+                    : colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(22),
               ),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.history_toggle_off_rounded,
-                    size: 40,
-                    color: colorScheme.primary,
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.history_toggle_off_rounded,
+                      size: 28,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
                   Text(
                     'No recent decisions yet',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Text(
-                    'Run any template from the Templates tab and your calibrated outcomes will appear here.',
+                    'Run any template and your scored results will appear here.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   FilledButton.icon(
                     onPressed: widget.onBrowseTemplates,
                     icon: const Icon(Icons.dashboard_customize_outlined,
@@ -294,6 +306,9 @@ class _RecentTabViewState extends State<RecentTabView> {
                     relativeTime: _formatTimestamp(outcome.timestamp),
                     canCompare: templateRuns >= 2,
                     onTap: () => widget.onOpenOutcome(outcome),
+                    onDiscuss: widget.onDiscussOutcome == null
+                        ? null
+                        : () => widget.onDiscussOutcome!(outcome),
                     onShare: () => widget.onShareOutcome(outcome),
                     onCompare: templateRuns >= 2
                         ? () => widget.onCompareTemplate(outcome)
@@ -314,6 +329,7 @@ class _RecentOutcomeCard extends StatelessWidget {
   final String relativeTime;
   final bool canCompare;
   final VoidCallback onTap;
+  final VoidCallback? onDiscuss;
   final VoidCallback onShare;
   final VoidCallback? onCompare;
   final VoidCallback onDelete;
@@ -323,6 +339,7 @@ class _RecentOutcomeCard extends StatelessWidget {
     required this.relativeTime,
     required this.canCompare,
     required this.onTap,
+    this.onDiscuss,
     required this.onShare,
     this.onCompare,
     required this.onDelete,
@@ -334,18 +351,17 @@ class _RecentOutcomeCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final thumbnailBytes = outcome.imageBytes;
 
+    final isLight = theme.brightness == Brightness.light;
     return Material(
-      color: colorScheme.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(16),
+      color: isLight ? Colors.white : colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      elevation: isLight ? 0.5 : 0,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: colorScheme.outlineVariant),
-          ),
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -462,6 +478,17 @@ class _RecentOutcomeCard extends StatelessWidget {
                       label: const Text('Compare'),
                     ),
                   const Spacer(),
+                  if (onDiscuss != null && !outcome.isMultiQuestion)
+                    IconButton(
+                      tooltip: 'Discuss result with AI',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onDiscuss,
+                      icon: Icon(
+                        Icons.forum_outlined,
+                        size: 19,
+                        color: colorScheme.primary,
+                      ),
+                    ),
                   IconButton(
                     tooltip: 'Share result',
                     visualDensity: VisualDensity.compact,

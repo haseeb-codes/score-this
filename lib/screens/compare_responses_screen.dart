@@ -719,13 +719,19 @@ class _RunSelectorCard extends StatelessWidget {
               ),
               if (outcome.imageBytes != null) ...[
                 const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                Container(
+                  height: 76,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: Image.memory(
                     outcome.imageBytes!,
                     height: 76,
                     width: double.infinity,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => Container(
                       height: 76,

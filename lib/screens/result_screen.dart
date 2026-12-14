@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../models/decision_outcome.dart';
 import '../models/decision_template.dart';
+import '../services/gemini_chat_service.dart';
 import '../services/result_share_service.dart';
 import '../widgets/share_result_sheet.dart';
 import 'compare_responses_screen.dart';
+import 'gemini_chat_screen.dart';
 
 enum ResultAction {
   decideAgain,
@@ -20,6 +22,8 @@ class ResultScreen extends StatelessWidget {
   final List<DecisionOutcome> templateHistory;
   final bool allowDelete;
   final ResultShareService shareService;
+  final GeminiChatService? chatService;
+  final Future<void> Function()? onOpenApiSettings;
 
   const ResultScreen({
     super.key,
@@ -28,6 +32,8 @@ class ResultScreen extends StatelessWidget {
     this.templateHistory = const <DecisionOutcome>[],
     this.allowDelete = false,
     this.shareService = const ResultShareService(),
+    this.chatService,
+    this.onOpenApiSettings,
   });
 
   List<DecisionOutcome> get _comparableOutcomes {
@@ -58,6 +64,46 @@ class ResultScreen extends StatelessWidget {
           outcomes: comparable,
           initialRunBId: outcome.id,
           initialRunAId: comparable[previousIndex].id,
+        ),
+      ),
+    );
+  }
+
+  static Future<void> showQuestionProbabilitiesDialog(
+    BuildContext context, {
+    required int index,
+    required QuestionOutcome questionOutcome,
+    VoidCallback? onDiscussWithAi,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _QuestionProbabilitiesDialog(
+        index: index,
+        questionOutcome: questionOutcome,
+        onDiscussWithAi: onDiscussWithAi == null
+            ? null
+            : () {
+                Navigator.pop(dialogContext);
+                onDiscussWithAi();
+              },
+      ),
+    );
+  }
+
+  void _openDiscussWithGemini(
+    BuildContext context, {
+    required QuestionOutcome question,
+    required Uint8List? imageBytes,
+  }) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => GeminiChatScreen(
+          outcome: outcome,
+          questionOutcome: question,
+          imageBytes: imageBytes,
+          chatService: chatService ?? GeminiChatService(),
+          onOpenApiSettings: onOpenApiSettings,
         ),
       ),
     );
@@ -141,14 +187,9 @@ class ResultScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(
           outcome.isMultiQuestion ? 'Decision Results' : 'Decision Result',
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          if (canCompare)
-            TextButton.icon(
-              onPressed: () => _openCompare(context, comparable),
-              icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-              label: const Text('Compare'),
-            ),
           IconButton(
             tooltip: 'Share result',
             onPressed: () => ShareResultSheet.show(
@@ -173,113 +214,90 @@ class ResultScreen extends StatelessWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
         children: [
           if (outcome.isMultiQuestion)
-            _MultiQuestionOverviewCard(outcome: outcome)
+            _MultiQuestionOverviewCard(
+              outcome: outcome,
+              onTapQuestion: (index, question) =>
+                  ResultScreen.showQuestionProbabilitiesDialog(
+                context,
+                index: index,
+                questionOutcome: question,
+                onDiscussWithAi: () => _openDiscussWithGemini(
+                  context,
+                  question: question,
+                  imageBytes: effectiveImageBytes,
+                ),
+              ),
+              onDiscussQuestion: (question) => _openDiscussWithGemini(
+                context,
+                question: question,
+                imageBytes: effectiveImageBytes,
+              ),
+            )
           else
             _WinningChoiceCard(questionOutcome: outcome.primaryOutcome),
-          const SizedBox(height: 12),
-          Material(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              onTap: () => ShareResultSheet.show(
-                context,
-                outcome: outcome,
-                shareService: shareService,
-              ),
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colorScheme.outlineVariant),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.share_rounded,
-                        size: 18,
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Share Result',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            'WhatsApp, X, LinkedIn, Facebook & more',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (canCompare) ...[
-            const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          if (!outcome.isMultiQuestion) ...[
             Material(
-              color: colorScheme.secondaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(16),
+              color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(18),
               child: InkWell(
-                onTap: () => _openCompare(context, comparable),
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
+                key: const Key('result_discuss_with_gemini_button'),
+                onTap: () => _openDiscussWithGemini(
+                  context,
+                  question: outcome.primaryOutcome,
+                  imageBytes: effectiveImageBytes,
+                ),
+                borderRadius: BorderRadius.circular(18),
+                child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: colorScheme.outlineVariant),
+                    vertical: 13,
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.compare_arrows_rounded,
-                        color: colorScheme.primary,
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: <Color>[
+                              colorScheme.primary,
+                              colorScheme.tertiary,
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 18,
+                          color: colorScheme.onPrimary,
+                        ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Compare with previous responses',
+                              'Discuss result with AI',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                             Text(
-                              '${comparable.length} runs saved for this template',
+                              effectiveImageBytes != null
+                                  ? 'Ask why this won or explore alternatives (with photo)'
+                                  : 'Ask why this won or explore alternatives',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -293,6 +311,53 @@ class ResultScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => ShareResultSheet.show(
+                    context,
+                    outcome: outcome,
+                    shareService: shareService,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: theme.brightness == Brightness.light
+                        ? Colors.white
+                        : colorScheme.surfaceContainerLow,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 17),
+                  label: const Text('Share Result'),
+                ),
+              ),
+              if (canCompare) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _openCompare(context, comparable),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    icon: const Icon(Icons.compare_arrows_rounded, size: 17),
+                    label: const Text('Compare'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (canCompare) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Compare with previous responses (${comparable.length} runs saved)',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -311,7 +376,7 @@ class ResultScreen extends StatelessWidget {
                       effectiveImageBytes,
                       height: 220,
                       width: double.infinity,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       gaplessPlayback: true,
                       errorBuilder: (_, _, _) => Container(
                         height: 140,
@@ -373,24 +438,14 @@ class ResultScreen extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 22),
-          if (outcome.isMultiQuestion)
-            ...List<Widget>.generate(outcome.questionOutcomes.length, (i) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 18),
-                child: _QuestionOutcomeSection(
-                  index: i,
-                  questionOutcome: outcome.questionOutcomes[i],
-                ),
-              );
-            })
-          else ...[
+          if (!outcome.isMultiQuestion) ...[
+            const SizedBox(height: 22),
             Row(
               children: [
                 Text(
-                  'Calibrated Probabilities',
+                  'Score Breakdown',
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 const Spacer(),
@@ -427,11 +482,12 @@ class ResultScreen extends StatelessWidget {
           ],
           const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: colorScheme.outlineVariant),
+              color: theme.brightness == Brightness.light
+                  ? Colors.white
+                  : colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -549,8 +605,14 @@ class ResultScreen extends StatelessWidget {
 
 class _MultiQuestionOverviewCard extends StatelessWidget {
   final DecisionOutcome outcome;
+  final void Function(int index, QuestionOutcome question) onTapQuestion;
+  final ValueChanged<QuestionOutcome> onDiscussQuestion;
 
-  const _MultiQuestionOverviewCard({required this.outcome});
+  const _MultiQuestionOverviewCard({
+    required this.outcome,
+    required this.onTapQuestion,
+    required this.onDiscussQuestion,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -608,77 +670,118 @@ class _MultiQuestionOverviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          ...outcome.questionOutcomes.map(
-            (q) => Padding(
+          ...List<Widget>.generate(outcome.questionOutcomes.length, (index) {
+            final q = outcome.questionOutcomes[index];
+            return Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            q.questionTitle,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
+              child: Material(
+                color: colorScheme.surface.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: Key('overview_question_tile_${q.questionId}'),
+                  onTap: () => onTapQuestion(index, q),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                q.questionTitle,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                q.winningChoice,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            q.winningChoice,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
+                        ),
+                        if (q.score != null) ...[
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.tertiaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Score ${q.score!.toStringAsFixed(2)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.onTertiaryContainer,
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    if (q.score != null) ...[
-                      Container(
-                        margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Score ${q.score!.toStringAsFixed(2)}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colorScheme.onTertiaryContainer,
+                        Text(
+                          '${q.winningPercentage}%',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colorScheme.primary,
                           ),
                         ),
-                      ),
-                    ],
-                    Text(
-                      '${q.winningPercentage}%',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: colorScheme.primary,
-                      ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton.filledTonal(
+                          key: Key('overview_discuss_question_${q.questionId}'),
+                          tooltip: 'Discuss result with AI',
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          onPressed: () => onDiscussQuestion(q),
+                          icon:
+                              const Icon(Icons.auto_awesome_rounded, size: 16),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Evaluated together in a single gemini-decision-1 forward pass',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
-            ),
+            );
+          }),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                Icons.touch_app_rounded,
+                size: 14,
+                color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  'Tap any result to view full probabilities',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -686,13 +789,15 @@ class _MultiQuestionOverviewCard extends StatelessWidget {
   }
 }
 
-class _QuestionOutcomeSection extends StatelessWidget {
+class _QuestionProbabilitiesDialog extends StatelessWidget {
   final int index;
   final QuestionOutcome questionOutcome;
+  final VoidCallback? onDiscussWithAi;
 
-  const _QuestionOutcomeSection({
+  const _QuestionProbabilitiesDialog({
     required this.index,
     required this.questionOutcome,
+    this.onDiscussWithAi,
   });
 
   @override
@@ -700,105 +805,185 @@ class _QuestionOutcomeSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final ranked = questionOutcome.rankedOptions;
+    final maxDialogHeight = MediaQuery.sizeOf(context).height * 0.82;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'Q${index + 1}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: colorScheme.onPrimaryContainer,
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 520,
+          maxHeight: maxDialogHeight,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 10, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'Q${index + 1}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          questionOutcome.questionType.displayLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Close',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  questionOutcome.questionTitle,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      questionOutcome.questionTitle,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  questionOutcome.questionType.displayLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                  if (questionOutcome.prompt.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Text(
+                        questionOutcome.prompt,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        '${ranked.length} options',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (questionOutcome.score != null)
+                        Text(
+                          'Expected score: ${questionOutcome.score!.toStringAsFixed(2)}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      if (questionOutcome.confidence != null)
+                        Text(
+                          'Confidence ${(questionOutcome.confidence! * 100).round()}%',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            questionOutcome.prompt,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
             ),
-          ),
-          if (questionOutcome.confidence != null ||
-              questionOutcome.score != null) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                if (questionOutcome.score != null)
-                  Text(
-                    'Expected score: ${questionOutcome.score!.toStringAsFixed(2)}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w700,
+            Divider(height: 1, color: colorScheme.outlineVariant),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List<Widget>.generate(ranked.length, (i) {
+                    return Padding(
+                      padding:
+                          EdgeInsets.only(bottom: i < ranked.length - 1 ? 8 : 0),
+                      child: _ProbabilityRowCard(
+                        rank: i + 1,
+                        optionScore: ranked[i],
+                        isWinner: i == 0,
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLowest,
+                border: Border(
+                  top: BorderSide(color: colorScheme.outlineVariant),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (onDiscussWithAi != null) ...[
+                    FilledButton.tonalIcon(
+                      key: Key(
+                        'section_discuss_question_${questionOutcome.questionId}',
+                      ),
+                      onPressed: onDiscussWithAi,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                      label: const Text('Discuss result with AI'),
                     ),
+                    const SizedBox(width: 8),
+                  ],
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
                   ),
-                if (questionOutcome.confidence != null)
-                  Text(
-                    'Confidence ${(questionOutcome.confidence! * 100).round()}%',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ],
-          const SizedBox(height: 12),
-          ...List<Widget>.generate(ranked.length, (i) {
-            return Padding(
-              padding: EdgeInsets.only(bottom: i < ranked.length - 1 ? 8 : 0),
-              child: _ProbabilityRowCard(
-                rank: i + 1,
-                optionScore: ranked[i],
-                isWinner: i == 0,
-              ),
-            );
-          }),
-        ],
+        ),
       ),
     );
   }
@@ -808,6 +993,13 @@ class _WinningChoiceCard extends StatelessWidget {
   final QuestionOutcome questionOutcome;
 
   const _WinningChoiceCard({required this.questionOutcome});
+
+  String get _strengthLabel {
+    final pct = questionOutcome.winningPercentage;
+    if (pct >= 75) return 'Strong pick';
+    if (pct >= 55) return 'Good match';
+    return 'Close call';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -826,10 +1018,6 @@ class _WinningChoiceCard extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: colorScheme.primary.withValues(alpha: 0.35),
-          width: 1.5,
-        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -862,57 +1050,97 @@ class _WinningChoiceCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Text(
+                _strengthLabel,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const Spacer(),
               if (questionOutcome.score != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    'Score ${questionOutcome.score!.toStringAsFixed(2)}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              if (questionOutcome.confidence != null)
                 Text(
-                  'Confidence ${(questionOutcome.confidence! * 100).round()}%',
+                  'Score ${questionOutcome.score!.toStringAsFixed(2)}',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Text(
-                  questionOutcome.winningChoice,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: colorScheme.onPrimaryContainer,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      questionOutcome.winningChoice,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: colorScheme.onPrimaryContainer,
+                        height: 1.2,
+                      ),
+                    ),
+                    if (questionOutcome.confidence != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'AI confidence ${(questionOutcome.confidence! * 100).round()}%',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onPrimaryContainer
+                              .withValues(alpha: 0.8),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                '${questionOutcome.winningPercentage}%',
-                style: theme.textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: colorScheme.primary,
+              const SizedBox(width: 14),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(
+                  begin: 0,
+                  end: questionOutcome.winningProbability.clamp(0.0, 1.0),
                 ),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) {
+                  return SizedBox(
+                    width: 68,
+                    height: 68,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 68,
+                          height: 68,
+                          child: CircularProgressIndicator(
+                            value: value,
+                            strokeWidth: 6.5,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor:
+                                colorScheme.surface.withValues(alpha: 0.5),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${questionOutcome.winningPercentage}%',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Powered by gemini-decision-1 calibrated scoring',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
-            ),
           ),
         ],
       ),
@@ -935,18 +1163,21 @@ class _ProbabilityRowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isLight = theme.brightness == Brightness.light;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: isWinner
-            ? colorScheme.primaryContainer.withValues(alpha: 0.32)
-            : colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isWinner ? colorScheme.primary : colorScheme.outlineVariant,
-          width: isWinner ? 1.5 : 1,
-        ),
+            ? colorScheme.primaryContainer.withValues(alpha: isLight ? 0.35 : 0.25)
+            : (isLight ? Colors.white : colorScheme.surfaceContainerLow),
+        borderRadius: BorderRadius.circular(18),
+        border: isWinner
+            ? Border.all(
+                color: colorScheme.primary.withValues(alpha: 0.5),
+                width: 1.4,
+              )
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -212,6 +212,8 @@ class DecisionTemplate {
 
   final String id;
   final String name;
+  final String? description;
+  final List<String> sampleImageAssets;
   final MediaType mediaType;
   final List<DecisionQuestion> questions;
   final DateTime createdAt;
@@ -220,6 +222,8 @@ class DecisionTemplate {
   DecisionTemplate({
     required this.id,
     required this.name,
+    String? description,
+    List<String> sampleImageAssets = const <String>[],
     required this.mediaType,
     List<DecisionQuestion>? questions,
     String? prompt,
@@ -228,7 +232,12 @@ class DecisionTemplate {
     String? rubric,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : questions = List<DecisionQuestion>.unmodifiable(
+  })  : description =
+            description?.trim().isEmpty == true ? null : description?.trim(),
+        sampleImageAssets = List<String>.unmodifiable(
+          sampleImageAssets.map((e) => e.trim()).where((e) => e.isNotEmpty),
+        ),
+        questions = List<DecisionQuestion>.unmodifiable(
           (questions != null && questions.isNotEmpty)
               ? questions
               : <DecisionQuestion>[
@@ -271,6 +280,9 @@ class DecisionTemplate {
   DecisionTemplate copyWith({
     String? id,
     String? name,
+    String? description,
+    bool clearDescription = false,
+    List<String>? sampleImageAssets,
     String? prompt,
     MediaType? mediaType,
     QuestionType? questionType,
@@ -306,6 +318,9 @@ class DecisionTemplate {
     return DecisionTemplate(
       id: id ?? this.id,
       name: name ?? this.name,
+      description:
+          clearDescription ? null : (description ?? this.description),
+      sampleImageAssets: sampleImageAssets ?? this.sampleImageAssets,
       mediaType: mediaType ?? this.mediaType,
       questions: nextQuestions,
       createdAt: createdAt ?? this.createdAt,
@@ -317,6 +332,9 @@ class DecisionTemplate {
     return <String, dynamic>{
       'id': id,
       'name': name,
+      if (description != null && description!.trim().isNotEmpty)
+        'description': description,
+      if (sampleImageAssets.isNotEmpty) 'sampleImageAssets': sampleImageAssets,
       'mediaType': mediaType.storageKey,
       // Top-level legacy compatibility fields (mirrored from primary question)
       'prompt': prompt,
@@ -372,9 +390,18 @@ class DecisionTemplate {
       ];
     }
 
+    final rawSampleImages =
+        (json['sampleImageAssets'] as List<dynamic>? ?? const <dynamic>[])
+            .map((e) => e.toString())
+            .toList();
+
     return DecisionTemplate(
       id: (json['id'] as String?) ?? '',
       name: name,
+      description: (json['description'] as String?)?.trim().isEmpty == true
+          ? null
+          : json['description'] as String?,
+      sampleImageAssets: rawSampleImages,
       mediaType: mediaType,
       questions: parsedQuestions,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??

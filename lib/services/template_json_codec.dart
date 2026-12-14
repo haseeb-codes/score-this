@@ -60,6 +60,9 @@ class TemplateJsonCodec {
       final q = template.primaryQuestion;
       final map = <String, dynamic>{
         'name': template.name,
+        if (template.description != null &&
+            template.description!.trim().isNotEmpty)
+          'description': template.description!.trim(),
         'prompt': q.prompt,
         'mediaType': template.mediaType.storageKey,
         'questionType': q.questionType.storageKey,
@@ -113,6 +116,9 @@ class TemplateJsonCodec {
 
     final map = <String, dynamic>{
       'name': template.name,
+      if (template.description != null &&
+          template.description!.trim().isNotEmpty)
+        'description': template.description!.trim(),
       'mediaType': template.mediaType.storageKey,
       'model': 'gemini-decision-1',
       'questions': questionsMap,
@@ -299,10 +305,12 @@ class TemplateJsonCodec {
           : firstPrompt;
     }
 
+    final description = _firstNonEmptyString(root, const ['description', 'subtitle']);
     final createdAt = baseTime.add(Duration(milliseconds: index));
     return DecisionTemplate(
       id: 'tpl_${createdAt.microsecondsSinceEpoch}_$index',
       name: templateName,
+      description: description,
       mediaType: mediaType,
       questions: parsedQuestions,
       createdAt: createdAt,

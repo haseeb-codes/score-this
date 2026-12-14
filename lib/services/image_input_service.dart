@@ -5,10 +5,12 @@ import 'package:image_picker/image_picker.dart';
 class PickedImageData {
   final Uint8List bytes;
   final String fileName;
+  final bool isSample;
 
   const PickedImageData({
     required this.bytes,
     required this.fileName,
+    this.isSample = false,
   });
 
   int get sizeBytes => bytes.length;
@@ -35,11 +37,29 @@ class ImageInputService {
     return _pickAndCompress(ImageSource.gallery);
   }
 
+  /// Picks one or more images from the gallery and compresses each one.
+  Future<List<PickedImageData>> pickMultipleFromGallery() async {
+    final List<XFile> files = await _picker.pickMultiImage(
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 90,
+      requestFullMetadata: false,
+    );
+    if (files.isEmpty) return const <PickedImageData>[];
+
+    final results = <PickedImageData>[];
+    for (final file in files) {
+      results.add(await _compressXFile(file));
+    }
+    return results;
+  }
+
   /// Compresses raw image bytes (e.g. after trimming) to JPEG when supported,
   /// falling back to the original bytes cleanly if compression is unavailable.
   Future<PickedImageData> compressBytes({
     required Uint8List bytes,
     required String fileName,
+    bool isSample = false,
   }) async {
     Uint8List finalBytes = bytes;
     try {
@@ -60,6 +80,7 @@ class ImageInputService {
     return PickedImageData(
       bytes: finalBytes,
       fileName: fileName,
+      isSample: isSample,
     );
   }
 
@@ -96,6 +117,10 @@ class ImageInputService {
       return null;
     }
 
+    return _compressXFile(file);
+  }
+
+  Future<PickedImageData> _compressXFile(XFile file) async {
     Uint8List? compressedBytes;
     if (!kIsWeb) {
       try {

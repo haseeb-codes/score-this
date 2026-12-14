@@ -17,9 +17,11 @@ dependencies:
   firebase_core: ^3.8.0
   firebase_auth: ^5.3.3
   cloud_firestore: ^5.5.0
+  supabase_flutter: ^2.13.0
   file_picker: ^13.4.1
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
+  clarity_flutter: ^1.10.1
 
 dev_dependencies:
   flutter_test:
@@ -28,3 +30,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/template_samples/

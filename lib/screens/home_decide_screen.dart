@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/market_catalog.dart';
@@ -6,9 +8,13 @@ import '../models/decision_template.dart';
 import '../repositories/decision_repository.dart';
 import '../repositories/firebase_decision_repository.dart';
 import '../repositories/local_decision_repository.dart';
+import '../services/gemini_chat_service.dart';
 import '../services/gemini_decisions_service.dart';
 import '../services/image_input_service.dart';
 import '../services/result_share_service.dart';
+import '../services/supabase_auth_service.dart';
+import '../services/supabase_sync_service.dart';
+import '../widgets/auth_gate.dart';
 import '../widgets/json_template_import_sheet.dart';
 import '../widgets/market_tab_view.dart';
 import '../widgets/recent_tab_view.dart';
@@ -16,6 +22,7 @@ import '../widgets/share_result_sheet.dart';
 import '../widgets/storage_settings_sheet.dart';
 import '../widgets/templates_tab_view.dart';
 import 'compare_responses_screen.dart';
+import 'gemini_chat_screen.dart';
 import 'result_screen.dart';
 import 'run_decision_screen.dart';
 import 'template_builder_screen.dart';
@@ -23,8 +30,11 @@ import 'template_builder_screen.dart';
 class HomeDecideScreen extends StatefulWidget {
   final LocalDecisionRepository localRepository;
   final FirebaseDecisionRepository firebaseRepository;
+  final SupabaseAuthService? authService;
+  final SupabaseSyncService? supabaseSyncService;
   final StorageMode initialStorageMode;
   final GeminiDecisionsService decisionsService;
+  final GeminiChatService? chatService;
   final ImageInputService imageInputService;
   final ResultShareService shareService;
   final int initialTabIndex;
@@ -35,8 +45,11 @@ class HomeDecideScreen extends StatefulWidget {
     super.key,
     required this.localRepository,
     required this.firebaseRepository,
+    this.authService,
+    this.supabaseSyncService,
     required this.initialStorageMode,
     required this.decisionsService,
+    this.chatService,
     required this.imageInputService,
     this.shareService = const ResultShareService(),
     this.initialTabIndex = 0,
@@ -51,6 +64,10 @@ class HomeDecideScreen extends StatefulWidget {
 class _HomeDecideScreenState extends State<HomeDecideScreen> {
   late StorageMode _storageMode;
   late int _currentTabIndex;
+  late final GeminiChatService _chatService;
+  late final SupabaseSyncService _supabaseSyncService;
+  StreamSubscription<SupabaseAuthUser?>? _authSubscription;
+  SupabaseAuthUser? _signedInUser;
 
   List<DecisionTemplate> _templates = <DecisionTemplate>[];
   List<DecisionOutcome> _allHistory = <DecisionOutcome>[];
@@ -82,7 +99,31 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
     super.initState();
     _storageMode = widget.initialStorageMode;
     _currentTabIndex = widget.initialTabIndex.clamp(0, 2);
+    _chatService = widget.chatService ??
+        GeminiChatService(
+          apiKeyProvider: widget.localRepository.getCustomChatApiKey,
+          fallbackApiKeyProvider: widget.localRepository.getCustomApiKey,
+          fallbackProviderSelector: widget.localRepository.getDecisionProvider,
+          providerSelector: widget.localRepository.getChatProvider,
+          modelNameProvider: widget.localRepository.getChatModel,
+        );
+    _supabaseSyncService = widget.supabaseSyncService ??
+        SupabaseSyncService(
+          deviceIdProvider:
+              widget.localRepository.getOrCreateDeviceInstallationId,
+        );
+    _signedInUser = widget.authService?.currentUser;
+    _authSubscription = widget.authService?.authStateChanges.listen((user) {
+      if (!mounted) return;
+      setState(() => _signedInUser = user);
+    });
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -151,7 +192,10 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
           template: template,
           repository: _activeRepository,
           decisionsService: widget.decisionsService,
+          chatService: _chatService,
           imageInputService: widget.imageInputService,
+          authService: widget.authService,
+          supabaseSyncService: _supabaseSyncService,
           initialTemplateHistory: _historyForTemplate(template.id),
           onOpenApiSettings: _openStorageSettings,
           isMarketPreview: isMarketPreview,
@@ -184,6 +228,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
 
     if (result.deletedTemplateId != null) {
       await _activeRepository.deleteTemplate(result.deletedTemplateId!);
+      if (_supabaseSyncService.isConfigured) {
+        unawaited(_supabaseSyncService.deleteTemplate(result.deletedTemplateId!));
+      }
       await _loadData();
       return;
     }
@@ -197,6 +244,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
     final saved = result.savedTemplate;
     if (saved != null) {
       await _activeRepository.saveTemplate(saved);
+      if (_supabaseSyncService.isConfigured) {
+        unawaited(_supabaseSyncService.syncTemplate(saved));
+      }
       await _loadData();
     }
   }
@@ -229,6 +279,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
     if (confirmed != true || !mounted) return;
 
     await _activeRepository.deleteTemplate(template.id);
+    if (_supabaseSyncService.isConfigured) {
+      unawaited(_supabaseSyncService.deleteTemplate(template.id));
+    }
     await _loadData();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -252,6 +305,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
   Future<void> _saveImportedTemplates(List<DecisionTemplate> templates) async {
     for (final template in templates) {
       await _activeRepository.saveTemplate(template);
+      if (_supabaseSyncService.isConfigured) {
+        unawaited(_supabaseSyncService.syncTemplate(template));
+      }
     }
     await _loadData();
     if (!mounted) return;
@@ -273,6 +329,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
   }) async {
     final saved = item.toSavedTemplate();
     await _activeRepository.saveTemplate(saved);
+    if (_supabaseSyncService.isConfigured) {
+      unawaited(_supabaseSyncService.syncTemplate(saved));
+    }
     await _refreshSilently();
     if (!mounted || !showSnackBar) return;
 
@@ -326,6 +385,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
     final repo = _activeRepository;
     try {
       await repo.deleteOutcome(outcome.id);
+      if (_supabaseSyncService.isConfigured) {
+        unawaited(_supabaseSyncService.deleteOutcome(outcome.id));
+      }
       final updatedHistory = await repo.getHistory(limit: 100);
       if (!mounted) return;
       setState(() {
@@ -343,6 +405,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
             onPressed: () async {
               try {
                 await repo.saveOutcome(outcome);
+                if (_supabaseSyncService.isConfigured) {
+                  unawaited(_supabaseSyncService.restoreOutcome(outcome.id));
+                }
                 if (!mounted) return;
                 final restored =
                     await _activeRepository.getHistory(limit: 100);
@@ -400,6 +465,9 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
 
     try {
       await _activeRepository.clearHistory();
+      if (_supabaseSyncService.isConfigured) {
+        unawaited(_supabaseSyncService.softDeleteAllOutcomes());
+      }
       if (!mounted) return;
       setState(() {
         _allHistory = <DecisionOutcome>[];
@@ -427,6 +495,8 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
           templateHistory: _historyForTemplate(outcome.templateId),
           allowDelete: true,
           shareService: widget.shareService,
+          chatService: _chatService,
+          onOpenApiSettings: _openStorageSettings,
         ),
       ),
     );
@@ -443,6 +513,19 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
       }
       setState(() => _currentTabIndex = 0);
     }
+  }
+
+  void _openDiscussOutcome(DecisionOutcome outcome) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => GeminiChatScreen(
+          outcome: outcome,
+          chatService: _chatService,
+          onOpenApiSettings: _openStorageSettings,
+        ),
+      ),
+    );
   }
 
   void _openCompareForTemplate(DecisionTemplate template) {
@@ -479,25 +562,78 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
   }
 
   Future<void> _openStorageSettings() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      builder: (_) => StorageSettingsSheet(
-        currentMode: _storageMode,
-        firebaseStatus: widget.firebaseRepository.getStatus(),
-        onSwitchMode: _handleSwitchStorageMode,
-        initialCustomApiKey: widget.localRepository.getCustomApiKey(),
-        hasEnvApiKey: widget.decisionsService.hasEnvApiKey,
-        onSaveApiKey: (apiKey) async {
-          await widget.localRepository.setCustomApiKey(apiKey);
-        },
-        currentThemeMode: widget.themeMode,
-        onThemeModeChanged: widget.onThemeModeChanged,
+    final authService = widget.authService;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: const Text(
+              'Settings',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          body: StorageSettingsSheet(
+            isFullScreen: true,
+            currentMode: _storageMode,
+            firebaseStatus: widget.firebaseRepository.getStatus(),
+            onSwitchMode: _handleSwitchStorageMode,
+            initialCustomApiKey: widget.localRepository.getCustomApiKey(),
+            hasEnvApiKey: widget.decisionsService.hasEnvApiKey,
+            hasBackendProxy: widget.decisionsService.hasBackendProxy,
+            onSaveApiKey: (apiKey) async {
+              await widget.localRepository.setCustomApiKey(apiKey);
+            },
+            initialDecisionProvider: widget.localRepository.getDecisionProvider(),
+            initialDecisionModel: widget.localRepository.getDecisionModel(),
+            onSaveDecisionModel: (provider, modelId) async {
+              await widget.localRepository.setDecisionProvider(provider);
+              await widget.localRepository.setDecisionModel(modelId);
+            },
+            initialChatProvider: widget.localRepository.getChatProvider(),
+            initialChatModel: widget.localRepository.getChatModel(),
+            onSaveChatModel: (provider, modelId) async {
+              await widget.localRepository.setChatProvider(provider);
+              await widget.localRepository.setChatModel(modelId);
+            },
+            initialChatApiKey: widget.localRepository.getCustomChatApiKey(),
+            onSaveChatApiKey: (apiKey) async {
+              await widget.localRepository.setCustomChatApiKey(apiKey);
+            },
+            supabaseSyncStatus: _supabaseSyncService.statusSummary,
+            hasSupabaseSyncError: _supabaseSyncService.lastSyncError != null,
+            onSyncSupabaseNow: _supabaseSyncService.isConfigured
+                ? () async {
+                    final res = await _supabaseSyncService.syncAllLocalData(
+                      templates: _templates,
+                      outcomes: _allHistory,
+                    );
+                    return res.succeeded
+                        ? _supabaseSyncService.statusSummary
+                        : (res.errorMessage ?? 'Cloud sync failed.');
+                  }
+                : null,
+            currentThemeMode: widget.themeMode,
+            onThemeModeChanged: widget.onThemeModeChanged,
+            signedInUser: _signedInUser ?? authService?.currentUser,
+            onSignInWithGoogle: authService == null
+                ? null
+                : () async {
+                    await authService.signInWithGoogle();
+                  },
+            onSignOut: authService == null
+                ? null
+                : () async {
+                    await authService.signOut();
+                  },
+          ),
+        ),
       ),
     );
     if (mounted) {
-      setState(() {});
+      setState(() {
+        _signedInUser = widget.authService?.currentUser;
+      });
     }
   }
 
@@ -533,102 +669,92 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'ScoreThis',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          if (widget.onThemeModeChanged != null)
-            IconButton(
-              tooltip: widget.themeMode == ThemeMode.dark
-                  ? 'Switch to Light Mode'
-                  : 'Switch to Dark Mode',
-              onPressed: () {
-                final next = widget.themeMode == ThemeMode.dark
-                    ? ThemeMode.light
-                    : ThemeMode.dark;
-                widget.onThemeModeChanged!(next);
-              },
-              icon: Icon(
-                widget.themeMode == ThemeMode.dark
-                    ? Icons.light_mode_outlined
-                    : Icons.dark_mode_outlined,
-                color: colorScheme.onSurfaceVariant,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: <Color>[
+                    colorScheme.primary,
+                    colorScheme.tertiary,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: colorScheme.onPrimary,
               ),
             ),
-          IconButton(
-            tooltip: widget.decisionsService.hasApiKey
-                ? 'Gemini API key configured'
-                : 'Add Gemini API key',
-            onPressed: _openStorageSettings,
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  Icons.key_rounded,
-                  color: widget.decisionsService.hasApiKey
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
-                if (!widget.decisionsService.hasApiKey)
-                  Positioned(
-                    right: -2,
-                    top: -2,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: colorScheme.error,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
+            const SizedBox(width: 10),
+            const Text(
+              'ScoreThis',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
             ),
-          ),
+          ],
+        ),
+        actions: [
+          if (widget.authService != null)
+            IconButton(
+              key: const Key('home_account_button'),
+              tooltip: _signedInUser != null
+                  ? 'Signed in as ${_signedInUser!.displayLabel}'
+                  : 'Sign in with Google (Optional)',
+              onPressed: () {
+                if (_signedInUser != null) {
+                  _openStorageSettings();
+                } else {
+                  Navigator.of(context).pushNamed(AppRoutes.login);
+                }
+              },
+              icon: Icon(
+                _signedInUser != null
+                    ? Icons.account_circle_rounded
+                    : Icons.account_circle_outlined,
+                color: _signedInUser != null
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+            ),
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: InkWell(
-              onTap: _openStorageSettings,
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _storageMode == StorageMode.firebase
-                      ? colorScheme.primaryContainer
-                      : colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: _storageMode == StorageMode.firebase
-                        ? colorScheme.primary.withValues(alpha: 0.4)
-                        : colorScheme.outlineVariant,
+            padding: const EdgeInsets.only(right: 6),
+            child: IconButton(
+              key: const Key('home_settings_button'),
+              tooltip: widget.decisionsService.hasApiKey
+                  ? 'Settings'
+                  : 'Settings (API key needed)',
+              onPressed: _openStorageSettings,
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    Icons.settings_outlined,
+                    color: colorScheme.onSurfaceVariant,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _storageMode == StorageMode.firebase
-                          ? Icons.cloud_done_outlined
-                          : Icons.storage_rounded,
-                      size: 16,
-                      color: _storageMode == StorageMode.firebase
-                          ? colorScheme.onPrimaryContainer
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _storageMode.badgeLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: _storageMode == StorageMode.firebase
-                            ? colorScheme.onPrimaryContainer
-                            : colorScheme.onSurfaceVariant,
+                  if (!widget.decisionsService.hasApiKey)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: colorScheme.error,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
@@ -686,6 +812,7 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
                       TemplatesTabView(
                         templates: _templates,
                         runCountForTemplate: _runCountForTemplate,
+                        showQuickStart: _allHistory.isEmpty,
                         onRefresh: _loadData,
                         onSelectTemplate: (template) =>
                             _openRunDecision(template),
@@ -701,6 +828,7 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
                         runCountForTemplate: _runCountForTemplate,
                         onRefresh: _loadData,
                         onOpenOutcome: _openRecentOutcome,
+                        onDiscussOutcome: _openDiscussOutcome,
                         onShareOutcome: (outcome) => ShareResultSheet.show(
                           context,
                           outcome: outcome,
@@ -731,26 +859,18 @@ class _HomeDecideScreenState extends State<HomeDecideScreen> {
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);
         },
-        destinations: [
-          const NavigationDestination(
+        destinations: const [
+          NavigationDestination(
             icon: Icon(Icons.dashboard_customize_outlined),
             selectedIcon: Icon(Icons.dashboard_customize_rounded),
             label: 'Templates',
           ),
           NavigationDestination(
-            icon: Badge(
-              isLabelVisible: _allHistory.isNotEmpty,
-              label: Text('${_allHistory.length}'),
-              child: const Icon(Icons.history_outlined),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: _allHistory.isNotEmpty,
-              label: Text('${_allHistory.length}'),
-              child: const Icon(Icons.history_rounded),
-            ),
+            icon: Icon(Icons.history_outlined),
+            selectedIcon: Icon(Icons.history_rounded),
             label: 'Recent',
           ),
-          const NavigationDestination(
+          NavigationDestination(
             icon: Icon(Icons.storefront_outlined),
             selectedIcon: Icon(Icons.storefront_rounded),
             label: 'Market',

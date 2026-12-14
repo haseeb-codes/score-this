@@ -35,6 +35,7 @@ class _EditableQuestionDraft {
   List<String> options;
   Map<String, String>? optionCriteria;
   String? optionsError;
+  bool showRubric;
 
   _EditableQuestionDraft({
     required this.uid,
@@ -48,7 +49,8 @@ class _EditableQuestionDraft {
   })  : titleController = TextEditingController(text: title),
         promptController = TextEditingController(text: prompt),
         rubricController = TextEditingController(text: rubric),
-        options = List<String>.from(options);
+        options = List<String>.from(options),
+        showRubric = rubric.trim().isNotEmpty;
 
   void dispose() {
     titleController.dispose();
@@ -247,6 +249,9 @@ class _TemplateBuilderScreenState extends State<TemplateBuilderScreen> {
       name: _nameController.text.trim().isEmpty
           ? 'Untitled Template'
           : _nameController.text.trim(),
+      description: widget.existingTemplate?.description,
+      sampleImageAssets:
+          widget.existingTemplate?.sampleImageAssets ?? const <String>[],
       mediaType: _mediaType,
       questions: previewQuestions,
     );
@@ -336,6 +341,8 @@ class _TemplateBuilderScreenState extends State<TemplateBuilderScreen> {
     final template = DecisionTemplate(
       id: existing?.id ?? 'tpl_${now.microsecondsSinceEpoch}',
       name: _nameController.text.trim(),
+      description: existing?.description,
+      sampleImageAssets: existing?.sampleImageAssets ?? const <String>[],
       mediaType: _mediaType,
       questions: builtQuestions,
       createdAt: existing?.createdAt ?? now,
@@ -386,141 +393,228 @@ class _TemplateBuilderScreenState extends State<TemplateBuilderScreen> {
     }
   }
 
+  void _applyQuickPreset(QuestionType type, {List<String>? defaultOptions}) {
+    if (_questionDrafts.isEmpty) return;
+    setState(() {
+      final first = _questionDrafts.first;
+      first.questionType = type;
+      first.optionsError = null;
+      if (defaultOptions != null) {
+        first.options = List<String>.from(defaultOptions);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isLight = theme.brightness == Brightness.light;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isEditing ? 'Edit Template' : 'New Template'),
+        title: Text(
+          _isEditing ? 'Edit Template' : 'New Template',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Load from JSON',
-            onPressed: _openJsonImportSheet,
-            icon: const Icon(Icons.data_object_rounded),
+          PopupMenuButton<String>(
+            key: const Key('builder_more_menu'),
+            tooltip: 'More options',
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (value) {
+              switch (value) {
+                case 'load_json':
+                  _openJsonImportSheet();
+                  break;
+                case 'copy_json':
+                  _copyCurrentAsJson();
+                  break;
+                case 'delete':
+                  _confirmDelete();
+                  break;
+              }
+            },
+            itemBuilder: (_) => <PopupMenuEntry<String>>[
+              const PopupMenuItem<String>(
+                value: 'load_json',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.data_object_rounded, size: 19),
+                  title: Text('Load JSON'),
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'copy_json',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.copy_all_rounded, size: 19),
+                  title: Text('Copy as JSON'),
+                ),
+              ),
+              if (_isEditing)
+                PopupMenuItem<String>(
+                  value: 'delete',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 19,
+                      color: colorScheme.error,
+                    ),
+                    title: Text(
+                      'Delete template',
+                      style: TextStyle(color: colorScheme.error),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Copy template as JSON',
-            onPressed: _copyCurrentAsJson,
-            icon: const Icon(Icons.copy_all_rounded),
-          ),
-          if (_isEditing)
-            IconButton(
-              tooltip: 'Delete template',
-              onPressed: _confirmDelete,
-              icon: Icon(Icons.delete_outline_rounded, color: colorScheme.error),
-            ),
         ],
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: colorScheme.secondaryContainer.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colorScheme.outlineVariant),
+                color: isLight ? Colors.white : colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(20),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.data_object_rounded,
-                    color: colorScheme.primary,
-                    size: 22,
+                  const _SectionLabel(
+                    title: 'Template Name',
+                    subtitle: 'Give it a short, memorable name.',
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Have questions in JSON?',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          'Load a .json file or paste single/multi-question JSON.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _nameController,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g., Outfit Check or Quick Meal Pick',
                     ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Enter a template name';
+                      }
+                      return null;
+                    },
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: _openJsonImportSheet,
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('Load JSON'),
+                  const SizedBox(height: 20),
+                  const _SectionLabel(
+                    title: 'Input Type',
+                    subtitle: 'Will you type a description or upload photos?',
+                  ),
+                  const SizedBox(height: 10),
+                  MediaModeSelector(
+                    selected: _mediaType,
+                    onChanged: (next) => setState(() => _mediaType = next),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 18),
-            const _SectionLabel(
-              title: 'Template Name',
-              subtitle: 'A short label shown in your template picker.',
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _nameController,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                hintText: 'e.g., Portrait Evaluation or Quick Meal Pick',
+            if (!_isEditing && _questionDrafts.length == 1) ...[
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Quick Format',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Yes / No'),
+                          selected: _questionDrafts.first.questionType ==
+                              QuestionType.trueFalse,
+                          onSelected: (_) =>
+                              _applyQuickPreset(QuestionType.trueFalse),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Compare Options'),
+                          selected: _questionDrafts.first.questionType ==
+                              QuestionType.multipleChoice,
+                          onSelected: (_) => _applyQuickPreset(
+                            QuestionType.multipleChoice,
+                            defaultOptions: const <String>[
+                              'Option A',
+                              'Option B',
+                            ],
+                          ),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Rate 1–5'),
+                          selected: _questionDrafts.first.questionType ==
+                              QuestionType.score,
+                          onSelected: (_) => _applyQuickPreset(
+                            QuestionType.score,
+                            defaultOptions: const <String>[
+                              '1 - Poor',
+                              '2 - Fair',
+                              '3 - Good',
+                              '4 - Great',
+                              '5 - Excellent',
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter a template name';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 22),
-            const _SectionLabel(
-              title: 'Input Type',
-              subtitle:
-                  'Text and Picture are active in v1. Audio and Video are coming soon.',
-            ),
-            const SizedBox(height: 10),
-            MediaModeSelector(
-              selected: _mediaType,
-              onChanged: (next) => setState(() => _mediaType = next),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: _SectionLabel(
-                    title: 'Questions (${_questionDrafts.length})',
-                    subtitle:
-                        'Add one or more questions of any type — evaluated together in one API pass.',
+            ],
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _SectionLabel(
+                      title: _questionDrafts.length == 1
+                          ? 'Question'
+                          : 'Questions (${_questionDrafts.length})',
+                      subtitle: _questionDrafts.length == 1
+                          ? 'What should AI decide or rate?'
+                          : 'All questions are scored together in one pass.',
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: _addQuestion,
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add Question'),
-                ),
-              ],
+                  if (_questionDrafts.length > 1) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _addQuestion,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             ...List<Widget>.generate(_questionDrafts.length, (index) {
               final draft = _questionDrafts[index];
               return Padding(
                 key: ValueKey<String>(draft.uid),
-                padding: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.only(bottom: 14),
                 child: _QuestionDraftCard(
                   index: index,
                   totalCount: _questionDrafts.length,
@@ -546,19 +640,16 @@ class _TemplateBuilderScreenState extends State<TemplateBuilderScreen> {
                       setState(() => draft.optionsError = null);
                     }
                   },
+                  onToggleRubric: () {
+                    setState(() => draft.showRubric = !draft.showRubric);
+                  },
                 ),
               );
             }),
-            OutlinedButton.icon(
+            TextButton.icon(
               onPressed: _addQuestion,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(46),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              icon: const Icon(Icons.add_circle_outline_rounded),
-              label: const Text('Add Another Question'),
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
+              label: const Text('Add another question (optional)'),
             ),
           ],
         ),
@@ -595,6 +686,7 @@ class _QuestionDraftCard extends StatelessWidget {
   final VoidCallback? onRemove;
   final ValueChanged<QuestionType> onTypeChanged;
   final ValueChanged<List<String>> onOptionsChanged;
+  final VoidCallback onToggleRubric;
 
   const _QuestionDraftCard({
     required this.index,
@@ -605,57 +697,43 @@ class _QuestionDraftCard extends StatelessWidget {
     required this.onRemove,
     required this.onTypeChanged,
     required this.onOptionsChanged,
+    required this.onToggleRubric,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isLight = theme.brightness == Brightness.light;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colorScheme.outlineVariant),
+        color: isLight ? Colors.white : colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'Question ${index + 1}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: colorScheme.onPrimaryContainer,
+          if (totalCount > 1) ...[
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Question ${index + 1}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  draft.questionType.displayLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              if (totalCount > 1) ...[
+                const Spacer(),
                 IconButton(
                   tooltip: 'Move up',
                   visualDensity: VisualDensity.compact,
@@ -679,28 +757,26 @@ class _QuestionDraftCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ],
-          ),
-          if (totalCount > 1) ...[
+            ),
             const SizedBox(height: 12),
             TextFormField(
               controller: draft.titleController,
               textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Question Label',
-                hintText: 'e.g., Has face, Expression, Visibility quality',
+                hintText: 'e.g., Has face, Expression, Lighting',
                 isDense: true,
               ),
             ),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 12),
           TextFormField(
             controller: draft.promptController,
             textCapitalization: TextCapitalization.sentences,
             maxLines: 2,
             minLines: 1,
             decoration: const InputDecoration(
-              labelText: 'Decision Question / Instructions',
+              labelText: 'Question',
               hintText: 'e.g., Which meal option fits my day best?',
             ),
             validator: (value) {
@@ -712,7 +788,7 @@ class _QuestionDraftCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'Question Format',
+            'Answer Format',
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -724,7 +800,7 @@ class _QuestionDraftCard extends StatelessWidget {
               segments: const <ButtonSegment<QuestionType>>[
                 ButtonSegment<QuestionType>(
                   value: QuestionType.trueFalse,
-                  label: Text('True / False'),
+                  label: Text('Yes / No'),
                   icon: Icon(Icons.check_box_outlined, size: 17),
                 ),
                 ButtonSegment<QuestionType>(
@@ -739,23 +815,26 @@ class _QuestionDraftCard extends StatelessWidget {
                 ),
               ],
               selected: <QuestionType>{draft.questionType},
+              showSelectedIcon: false,
               onSelectionChanged: (selection) => onTypeChanged(selection.first),
             ),
           ),
           const SizedBox(height: 14),
           Text(
             draft.questionType == QuestionType.score
-                ? 'Score Scale Levels (${DecisionTemplate.minOptions}–${DecisionTemplate.maxOptions}, low to high)'
+                ? 'Scale Levels (low to high)'
                 : draft.questionType == QuestionType.trueFalse
                     ? 'Options'
-                    : 'Choices (${DecisionTemplate.minOptions}–${DecisionTemplate.maxOptions})',
+                    : 'Choices',
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
           OptionListEditor(
-            key: ValueKey<String>(draft.uid),
+            key: ValueKey<String>(
+              '${draft.uid}_${draft.questionType.name}_${draft.options.length}',
+            ),
             initialOptions: draft.options,
             lockedToTrueFalse: draft.questionType == QuestionType.trueFalse,
             onChanged: onOptionsChanged,
@@ -770,18 +849,29 @@ class _QuestionDraftCard extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: draft.rubricController,
-            textCapitalization: TextCapitalization.sentences,
-            maxLines: 2,
-            minLines: 1,
-            decoration: const InputDecoration(
-              labelText: 'Priority Criteria (Optional)',
-              hintText: 'e.g., Low cost, under 20 minutes, high clarity',
-              isDense: true,
+          const SizedBox(height: 10),
+          if (draft.showRubric) ...[
+            TextFormField(
+              controller: draft.rubricController,
+              textCapitalization: TextCapitalization.sentences,
+              maxLines: 2,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: 'Scoring Criteria (Optional)',
+                hintText: 'e.g., Low cost, under 20 minutes, high clarity',
+                isDense: true,
+              ),
             ),
-          ),
+          ] else
+            TextButton.icon(
+              onPressed: onToggleRubric,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.tune_rounded, size: 16),
+              label: const Text('Add scoring rules (optional)'),
+            ),
         ],
       ),
     );

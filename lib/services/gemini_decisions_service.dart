@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/ai_model_config.dart';
 import '../models/decision_outcome.dart';
 import '../models/decision_template.dart';
+import 'supabase_ai_proxy_service.dart';
 
 class GeminiDecisionException implements Exception {
   final String message;
@@ -40,23 +42,76 @@ class GeminiDecisionsService {
   static const String modelName = 'gemini-decision-1';
   static const String endpointUrl =
       'https://generativelanguage.googleapis.com/v1beta/decisions';
+  static const String _openAiEndpointUrl =
+      'https://api.openai.com/v1/chat/completions';
+  static const String _anthropicEndpointUrl =
+      'https://api.anthropic.com/v1/messages';
   static const String _envApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
   final String? _explicitApiKey;
   final String? Function()? _apiKeyProvider;
+  final AiProvider? _explicitProvider;
+  final AiProvider Function()? _providerSelector;
+  final String? _explicitModelName;
+  final String? Function()? _modelNameProvider;
+  final SupabaseAiProxyService? _aiProxyService;
   final http.Client _httpClient;
   final Duration timeout;
 
   GeminiDecisionsService({
     String? apiKey,
     String? Function()? apiKeyProvider,
+    AiProvider? provider,
+    AiProvider Function()? providerSelector,
+    String? modelName,
+    String? Function()? modelNameProvider,
+    SupabaseAiProxyService? aiProxyService,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 25),
   })  : _explicitApiKey = apiKey?.trim(),
         _apiKeyProvider = apiKeyProvider,
+        _explicitProvider = provider,
+        _providerSelector = providerSelector,
+        _explicitModelName = modelName?.trim(),
+        _modelNameProvider = modelNameProvider,
+        _aiProxyService = aiProxyService,
         _httpClient = httpClient ?? http.Client();
 
-  String _resolveApiKey() {
+  AiProvider get activeProvider =>
+      _explicitProvider ?? _providerSelector?.call() ?? AiProvider.gemini;
+
+  String get activeModelName {
+    if (_explicitModelName != null && _explicitModelName.isNotEmpty) {
+      return _explicitModelName;
+    }
+    final provided = _modelNameProvider?.call()?.trim();
+    if (provided != null && provided.isNotEmpty) {
+      return provided;
+    }
+    return activeProvider.defaultDecisionModel;
+  }
+
+  bool get isUsingNativeDecisionsApi =>
+      activeProvider == AiProvider.gemini &&
+      activeModelName.startsWith('gemini-decision');
+
+  String get activeEndpointUrl {
+    if (isUsingNativeDecisionsApi) return endpointUrl;
+    switch (activeProvider) {
+      case AiProvider.gemini:
+        return 'https://generativelanguage.googleapis.com/v1beta/models/$activeModelName:generateContent';
+      case AiProvider.openai:
+        return _openAiEndpointUrl;
+      case AiProvider.anthropic:
+        return _anthropicEndpointUrl;
+    }
+  }
+
+  bool get hasBackendProxy => _aiProxyService?.isConfigured == true;
+
+  /// Returns an explicitly injected or user-configured API key (highest
+  /// priority, overriding the backend proxy).
+  String _resolveUserOrExplicitApiKey() {
     if (_explicitApiKey != null) {
       return _explicitApiKey;
     }
@@ -64,22 +119,44 @@ class GeminiDecisionsService {
     if (provided != null && provided.isNotEmpty) {
       return provided;
     }
-    return _envApiKey.trim();
+    return '';
+  }
+
+  /// Whether this call should route through the Supabase `ai-proxy` Edge
+  /// Function (no explicit/custom key set, and backend proxy is configured).
+  bool get _shouldUseBackendProxy =>
+      _resolveUserOrExplicitApiKey().isEmpty && hasBackendProxy;
+
+  String _resolveApiKey() {
+    final userOrExplicit = _resolveUserOrExplicitApiKey();
+    if (userOrExplicit.isNotEmpty) {
+      return userOrExplicit;
+    }
+    if (activeProvider == AiProvider.gemini) {
+      return _envApiKey.trim();
+    }
+    return '';
   }
 
   bool get hasEnvApiKey => _envApiKey.trim().isNotEmpty;
 
-  bool get hasApiKey => _resolveApiKey().isNotEmpty;
+  bool get hasApiKey => _resolveApiKey().isNotEmpty || hasBackendProxy;
 
   Future<DecisionOutcome> evaluate({
     required DecisionTemplate template,
     String? textInput,
     Uint8List? imageBytes,
   }) async {
-    final resolvedApiKey = _resolveApiKey();
-    if (resolvedApiKey.isEmpty) {
-      throw const GeminiDecisionException(
-        'Missing Gemini API key. Tap "Set API Key" to add your own key, or run with --dart-define=GEMINI_API_KEY=your_key.',
+    final provider = activeProvider;
+    final currentModel = activeModelName;
+    final useBackendProxy = _shouldUseBackendProxy;
+    final resolvedApiKey = useBackendProxy ? '' : _resolveApiKey();
+    if (!useBackendProxy && resolvedApiKey.isEmpty) {
+      final hint = provider == AiProvider.gemini
+          ? 'Missing Gemini API key. Tap "Set API Key" to add your own key, or configure server keys in Supabase.'
+          : 'Missing ${provider.displayLabel} API key for Decision ($currentModel). Tap "Set API Key" in Settings to add it.';
+      throw GeminiDecisionException(
+        hint,
         isMissingApiKey: true,
       );
     }
@@ -111,20 +188,50 @@ class GeminiDecisionsService {
       textInput: trimmedText,
       imageBytes: imageBytes,
       metasOut: encodedMetas,
+      overrideModelName: currentModel,
     );
+
+    if (!isUsingNativeDecisionsApi) {
+      return _evaluateWithGenerativeModel(
+        provider: provider,
+        currentModel: currentModel,
+        apiKey: resolvedApiKey,
+        useBackendProxy: useBackendProxy,
+        template: template,
+        trimmedText: trimmedText,
+        imageBytes: imageBytes,
+        metas: encodedMetas,
+      );
+    }
 
     http.Response response;
     try {
-      response = await _httpClient
-          .post(
-            Uri.parse(endpointUrl),
-            headers: <String, String>{
-              'Content-Type': 'application/json',
-              'x-goog-api-key': resolvedApiKey,
-            },
-            body: jsonEncode(payload),
-          )
-          .timeout(timeout);
+      if (useBackendProxy) {
+        response = await _aiProxyService!.invoke(
+          provider: provider,
+          operation: AiProxyOperation.decisions,
+          model: currentModel,
+          payload: payload,
+          timeout: timeout,
+        );
+      } else {
+        response = await _httpClient
+            .post(
+              Uri.parse(endpointUrl),
+              headers: <String, String>{
+                'Content-Type': 'application/json',
+                'x-goog-api-key': resolvedApiKey,
+              },
+              body: jsonEncode(payload),
+            )
+            .timeout(timeout);
+      }
+    } on SupabaseAiProxyException catch (e) {
+      throw GeminiDecisionException(
+        e.message,
+        statusCode: e.statusCode,
+        isTimeout: e.isTimeout,
+      );
     } on TimeoutException {
       throw const GeminiDecisionException(
         'The decision request timed out. Please check your connection and try again.',
@@ -170,6 +277,320 @@ class GeminiDecisionsService {
     );
   }
 
+  Future<DecisionOutcome> _evaluateWithGenerativeModel({
+    required AiProvider provider,
+    required String currentModel,
+    required String apiKey,
+    required bool useBackendProxy,
+    required DecisionTemplate template,
+    required String trimmedText,
+    required Uint8List? imageBytes,
+    required List<_EncodedQuestionMeta> metas,
+  }) async {
+    final scoringPrompt = _buildGenerativeScoringPrompt(
+      template: template,
+      trimmedText: trimmedText,
+      metas: metas,
+    );
+    final hasImage = template.mediaType == MediaType.image &&
+        imageBytes != null &&
+        imageBytes.isNotEmpty;
+    final mimeType = hasImage ? _detectImageMimeType(imageBytes) : null;
+    final imageB64 = hasImage ? base64Encode(imageBytes) : null;
+
+    final Uri uri;
+    final Map<String, String> headers;
+    final Map<String, dynamic> body;
+
+    switch (provider) {
+      case AiProvider.gemini:
+        uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$currentModel:generateContent',
+        );
+        headers = <String, String>{
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        };
+        final parts = <Map<String, dynamic>>[
+          if (hasImage)
+            <String, dynamic>{
+              'inline_data': <String, dynamic>{
+                'mime_type': mimeType!,
+                'data': imageB64!,
+              },
+            },
+          <String, dynamic>{'text': scoringPrompt},
+        ];
+        body = <String, dynamic>{
+          'contents': <Map<String, dynamic>>[
+            <String, dynamic>{'role': 'user', 'parts': parts},
+          ],
+          'generationConfig': <String, dynamic>{
+            'response_mime_type': 'application/json',
+          },
+        };
+      case AiProvider.openai:
+        uri = Uri.parse(_openAiEndpointUrl);
+        headers = <String, String>{
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $apiKey',
+        };
+        final Object userContent;
+        if (hasImage) {
+          userContent = <Map<String, dynamic>>[
+            <String, dynamic>{'type': 'text', 'text': scoringPrompt},
+            <String, dynamic>{
+              'type': 'image_url',
+              'image_url': <String, dynamic>{
+                'url': 'data:$mimeType;base64,$imageB64',
+              },
+            },
+          ];
+        } else {
+          userContent = scoringPrompt;
+        }
+        body = <String, dynamic>{
+          'model': currentModel,
+          'response_format': <String, dynamic>{'type': 'json_object'},
+          'messages': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'role': 'system',
+              'content':
+                  'You are a calibrated decision-scoring assistant. Respond ONLY with valid JSON matching the requested schema.',
+            },
+            <String, dynamic>{
+              'role': 'user',
+              'content': userContent,
+            },
+          ],
+        };
+      case AiProvider.anthropic:
+        uri = Uri.parse(_anthropicEndpointUrl);
+        headers = <String, String>{
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        };
+        final contentBlocks = <Map<String, dynamic>>[
+          if (hasImage)
+            <String, dynamic>{
+              'type': 'image',
+              'source': <String, dynamic>{
+                'type': 'base64',
+                'media_type': mimeType!,
+                'data': imageB64!,
+              },
+            },
+          <String, dynamic>{'type': 'text', 'text': scoringPrompt},
+        ];
+        body = <String, dynamic>{
+          'model': currentModel,
+          'max_tokens': 1024,
+          'system':
+              'You are a calibrated decision-scoring assistant. Respond ONLY with valid JSON matching the requested schema, with no extra prose.',
+          'messages': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'role': 'user',
+              'content': contentBlocks,
+            },
+          ],
+        };
+    }
+
+    http.Response response;
+    try {
+      if (useBackendProxy) {
+        response = await _aiProxyService!.invoke(
+          provider: provider,
+          operation: AiProxyOperation.generateContent,
+          model: currentModel,
+          payload: body,
+          timeout: timeout,
+        );
+      } else {
+        response = await _httpClient
+            .post(uri, headers: headers, body: jsonEncode(body))
+            .timeout(timeout);
+      }
+    } on SupabaseAiProxyException catch (e) {
+      throw GeminiDecisionException(
+        e.message,
+        statusCode: e.statusCode,
+        isTimeout: e.isTimeout,
+      );
+    } on TimeoutException {
+      throw GeminiDecisionException(
+        'The decision request to ${provider.displayLabel} ($currentModel) timed out. Please try again.',
+        isTimeout: true,
+      );
+    } catch (e) {
+      throw GeminiDecisionException(
+        'Could not reach ${provider.displayLabel} ($currentModel). Check your internet connection. ($e)',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final serverMessage = _extractErrorMessage(response.body);
+      throw GeminiDecisionException(
+        serverMessage ??
+            '${provider.displayLabel} returned HTTP ${response.statusCode}.',
+        statusCode: response.statusCode,
+      );
+    }
+
+    final rawText = _extractTextFromProviderResponse(provider, response.body);
+    final decoded = _decodeJsonObjectFromText(rawText, provider: provider);
+
+    return _parseMultiResponse(
+      decoded: decoded,
+      template: template,
+      metas: metas,
+      inputSummary: _buildInputSummary(
+        mediaType: template.mediaType,
+        trimmedText: trimmedText,
+      ),
+      imageBase64: hasImage ? imageB64 : null,
+    );
+  }
+
+  String _buildGenerativeScoringPrompt({
+    required DecisionTemplate template,
+    required String trimmedText,
+    required List<_EncodedQuestionMeta> metas,
+  }) {
+    final buffer = StringBuffer();
+    buffer.writeln(
+      'Evaluate the input for every question below and return ONLY a JSON object with a top-level "answers" map.',
+    );
+    if (trimmedText.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln('User input / note:');
+      buffer.writeln(trimmedText);
+    }
+    buffer.writeln();
+    buffer.writeln('Questions to score (use these exact keys inside "answers"):');
+    for (final meta in metas) {
+      final q = meta.question;
+      buffer.writeln('- Key: "${meta.apiKey}"');
+      buffer.writeln('  Prompt: ${q.prompt.trim()}');
+      if (q.rubric != null && q.rubric!.trim().isNotEmpty) {
+        buffer.writeln('  Priority criteria: ${q.rubric!.trim()}');
+      }
+      switch (q.questionType) {
+        case QuestionType.trueFalse:
+          buffer.writeln(
+            '  Required JSON value: {"type": "noul", "noul": <number 0.0..1.0 probability of Yes>, "confidence": <number 0.0..1.0>}',
+          );
+        case QuestionType.multipleChoice:
+          final keysList = meta.choiceKeyToLabel.entries
+              .map((e) => '"${e.key}": "${e.value}"')
+              .join(', ');
+          buffer.writeln('  Options (key: label): {$keysList}');
+          buffer.writeln(
+            '  Required JSON value: {"type": "choice", "choice": "<best option key>", "probabilities": {<each option key>: <probability 0.0..1.0 summing to 1.0>}, "confidence": <number 0.0..1.0>}',
+          );
+        case QuestionType.score:
+          final opts = q.effectiveOptions;
+          final indexed = List<String>.generate(
+            opts.length,
+            (i) => '"${i + 1}": "${opts[i]}"',
+          ).join(', ');
+          buffer.writeln('  Scale levels (1..${opts.length}): {$indexed}');
+          buffer.writeln(
+            '  Required JSON value: {"type": "score", "score": <expected numeric score 1..${opts.length}>, "probabilities": {"1": <prob>, ..., "${opts.length}": <prob> (sum to 1.0)}, "confidence": <number 0.0..1.0>}',
+          );
+      }
+    }
+    buffer.writeln();
+    buffer.write('Return strictly valid JSON only.');
+    return buffer.toString();
+  }
+
+  String _extractTextFromProviderResponse(
+    AiProvider provider,
+    String responseBody,
+  ) {
+    Map<String, dynamic> decoded;
+    try {
+      decoded = jsonDecode(responseBody) as Map<String, dynamic>;
+    } catch (_) {
+      throw GeminiDecisionException(
+        'Received an invalid response format from ${provider.displayLabel}.',
+      );
+    }
+
+    switch (provider) {
+      case AiProvider.gemini:
+        final candidates = decoded['candidates'];
+        if (candidates is List && candidates.isNotEmpty) {
+          final content = (candidates.first as Map<String, dynamic>)['content'];
+          if (content is Map<String, dynamic> && content['parts'] is List) {
+            final parts = content['parts'] as List<dynamic>;
+            final text = parts
+                .whereType<Map<String, dynamic>>()
+                .where((p) => p['thought'] != true && p['text'] is String)
+                .map((p) => p['text'] as String)
+                .join('\n')
+                .trim();
+            if (text.isNotEmpty) return text;
+          }
+        }
+      case AiProvider.openai:
+        final choices = decoded['choices'];
+        if (choices is List && choices.isNotEmpty) {
+          final msg = (choices.first as Map<String, dynamic>)['message'];
+          if (msg is Map<String, dynamic> && msg['content'] is String) {
+            final text = (msg['content'] as String).trim();
+            if (text.isNotEmpty) return text;
+          }
+        }
+      case AiProvider.anthropic:
+        final content = decoded['content'];
+        if (content is List) {
+          final text = content
+              .whereType<Map<String, dynamic>>()
+              .where((b) => b['type'] == 'text' && b['text'] is String)
+              .map((b) => b['text'] as String)
+              .join('\n')
+              .trim();
+          if (text.isNotEmpty) return text;
+        }
+    }
+
+    throw GeminiDecisionException(
+      '${provider.displayLabel} did not return any scoring output.',
+    );
+  }
+
+  Map<String, dynamic> _decodeJsonObjectFromText(
+    String rawText, {
+    required AiProvider provider,
+  }) {
+    var candidate = rawText.trim();
+    final fenceMatch =
+        RegExp(r'```(?:json)?\s*([\s\S]*?)\s*```').firstMatch(candidate);
+    if (fenceMatch != null) {
+      candidate = fenceMatch.group(1)!.trim();
+    }
+    final firstBrace = candidate.indexOf('{');
+    final lastBrace = candidate.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      candidate = candidate.substring(firstBrace, lastBrace + 1);
+    }
+
+    try {
+      final parsed = jsonDecode(candidate);
+      if (parsed is Map<String, dynamic>) {
+        return parsed;
+      }
+    } catch (_) {
+      // Fall through to error.
+    }
+    throw GeminiDecisionException(
+      'Could not parse JSON decision probabilities from ${provider.displayLabel}.',
+    );
+  }
+
   Map<String, dynamic> buildRequestPayload({
     required DecisionTemplate template,
     required String textInput,
@@ -188,6 +609,7 @@ class GeminiDecisionsService {
     required String textInput,
     Uint8List? imageBytes,
     required List<_EncodedQuestionMeta> metasOut,
+    String? overrideModelName,
   }) {
     final Object inputPayload;
     if (template.mediaType == MediaType.image) {
@@ -276,7 +698,7 @@ class GeminiDecisionsService {
     }
 
     return <String, dynamic>{
-      'model': modelName,
+      'model': overrideModelName ?? activeModelName,
       'input': inputPayload,
       'questions': questionsMap,
     };

@@ -42,3 +42,28 @@ android {
 flutter {
     source = "../.."
 }
+
+tasks.register("exportScoreItReleaseApks") {
+    val flutterApkDir = layout.buildDirectory.dir("outputs/flutter-apk")
+    doLast {
+        val dir = flutterApkDir.get().asFile
+        if (!dir.exists()) return@doLast
+        val universalApk = dir.resolve("app-release.apk")
+        if (universalApk.exists()) {
+            universalApk.copyTo(dir.resolve("score-it.apk"), overwrite = true)
+        }
+        dir.listFiles()?.forEach { file ->
+            val match = Regex("^app-(.+)-release\\.apk$").matchEntire(file.name)
+            if (match != null) {
+                val abi = match.groupValues[1]
+                file.copyTo(dir.resolve("score-it-$abi.apk"), overwrite = true)
+            }
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "assembleRelease") {
+        finalizedBy("exportScoreItReleaseApks")
+    }
+}

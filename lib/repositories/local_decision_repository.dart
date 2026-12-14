@@ -1,6 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../models/ai_model_config.dart';
 import '../models/decision_outcome.dart';
 import '../models/decision_template.dart';
 import 'decision_repository.dart';
@@ -11,10 +14,16 @@ class LocalDecisionRepository implements DecisionRepository {
   static const String settingsBoxName = 'hmd_settings_v1';
 
   static const String _seededKey = 'starter_templates_seeded_v1';
-  static const String _seededV2Key = 'starter_templates_seeded_v2';
+  static const String _latestStarterSeedKey = 'starter_templates_seeded_v23';
   static const String _storageModeKey = 'preferred_storage_mode';
   static const String _customApiKeyKey = 'custom_gemini_api_key';
+  static const String _customChatApiKeyKey = 'custom_chat_api_key';
+  static const String _decisionProviderKey = 'preferred_decision_provider';
+  static const String _decisionModelKey = 'preferred_decision_model';
+  static const String _chatProviderKey = 'preferred_chat_provider';
+  static const String _chatModelKey = 'preferred_chat_model';
   static const String _themeModeKey = 'preferred_theme_mode';
+  static const String _deviceInstallationIdKey = 'device_installation_id';
 
   Box<String>? _templatesBox;
   Box<String>? _historyBox;
@@ -37,22 +46,65 @@ class LocalDecisionRepository implements DecisionRepository {
     _settingsBox ??= await Hive.openBox<String>(settingsBoxName);
 
     final alreadySeeded = _settingsBox!.get(_seededKey) == 'true';
-    final alreadySeededV2 = _settingsBox!.get(_seededV2Key) == 'true';
+    final alreadySeededLatest =
+        _settingsBox!.get(_latestStarterSeedKey) == 'true';
     if (!alreadySeeded && _templatesBox!.isEmpty) {
       for (final template in DecisionRepository.buildStarterTemplates()) {
         await _templatesBox!.put(template.id, template.toRawJson());
       }
       await _settingsBox!.put(_seededKey, 'true');
-      await _settingsBox!.put(_seededV2Key, 'true');
-    } else if (!alreadySeededV2) {
-      // Gently add new v0.2 pre-stored starter templates without overwriting
-      // existing templates on upgraded installs.
-      for (final template in DecisionRepository.buildStarterTemplates()) {
-        if (!_templatesBox!.containsKey(template.id)) {
-          await _templatesBox!.put(template.id, template.toRawJson());
+      await _settingsBox!.put(_latestStarterSeedKey, 'true');
+    } else if (!alreadySeededLatest) {
+      // Remove legacy retired starter templates while preserving any custom
+      // user-created templates.
+      for (final legacyId in DecisionRepository.legacyRemovedStarterIds) {
+        if (_templatesBox!.containsKey(legacyId)) {
+          await _templatesBox!.delete(legacyId);
         }
       }
-      await _settingsBox!.put(_seededV2Key, 'true');
+
+      // Gently add newly preloaded starter templates (and any newly added
+      // questions on existing multi-question starter templates) without
+      // overwriting existing user edits on upgraded installs.
+      for (final template in DecisionRepository.buildStarterTemplates()) {
+        final existingRaw = _templatesBox!.get(template.id);
+        if (existingRaw == null) {
+          await _templatesBox!.put(template.id, template.toRawJson());
+        } else if (template.isMultiQuestion) {
+          try {
+            final existing = DecisionTemplate.fromRawJson(existingRaw);
+            final existingQIds = existing.questions.map((q) => q.id).toSet();
+            final missingQuestions = template.questions
+                .where((q) => !existingQIds.contains(q.id))
+                .toList();
+            final needsSampleImages = existing.sampleImageAssets.isEmpty &&
+                template.sampleImageAssets.isNotEmpty;
+            final needsDescription = (existing.description == null ||
+                    existing.description!.trim().isEmpty) &&
+                template.description != null;
+            if (missingQuestions.isNotEmpty ||
+                needsSampleImages ||
+                needsDescription) {
+              final merged = existing.copyWith(
+                questions: missingQuestions.isNotEmpty
+                    ? <DecisionQuestion>[
+                        ...existing.questions,
+                        ...missingQuestions,
+                      ]
+                    : existing.questions,
+                description: existing.description ?? template.description,
+                sampleImageAssets: needsSampleImages
+                    ? template.sampleImageAssets
+                    : existing.sampleImageAssets,
+              );
+              await _templatesBox!.put(template.id, merged.toRawJson());
+            }
+          } catch (_) {
+            // Keep existing entry untouched if parsing fails.
+          }
+        }
+      }
+      await _settingsBox!.put(_latestStarterSeedKey, 'true');
     }
   }
 
@@ -101,7 +153,7 @@ class LocalDecisionRepository implements DecisionRepository {
     await _requireSettingsBox.put(_themeModeKey, value);
   }
 
-  /// Returns the user's locally saved Gemini API key, or null if not set.
+  /// Returns the user's locally saved Decision API key, or null if not set.
   /// Stored on-device only and never synced to Firebase.
   String? getCustomApiKey() {
     final raw = _settingsBox?.get(_customApiKeyKey)?.trim();
@@ -116,6 +168,92 @@ class LocalDecisionRepository implements DecisionRepository {
     } else {
       await _requireSettingsBox.put(_customApiKeyKey, trimmed);
     }
+  }
+
+  /// Returns the user's locally saved Chat Discussion API key, or null if not set.
+  /// Stored on-device only and never synced to Firebase.
+  String? getCustomChatApiKey() {
+    final raw = _settingsBox?.get(_customChatApiKeyKey)?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> setCustomChatApiKey(String? apiKey) async {
+    final trimmed = apiKey?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await _requireSettingsBox.delete(_customChatApiKeyKey);
+    } else {
+      await _requireSettingsBox.put(_customChatApiKeyKey, trimmed);
+    }
+  }
+
+  AiProvider getDecisionProvider() {
+    return AiProvider.fromStorageKey(_settingsBox?.get(_decisionProviderKey));
+  }
+
+  Future<void> setDecisionProvider(AiProvider provider) async {
+    await _requireSettingsBox.put(_decisionProviderKey, provider.storageKey);
+  }
+
+  String? getDecisionModel() {
+    final raw = _settingsBox?.get(_decisionModelKey)?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> setDecisionModel(String? modelId) async {
+    final trimmed = modelId?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await _requireSettingsBox.delete(_decisionModelKey);
+    } else {
+      await _requireSettingsBox.put(_decisionModelKey, trimmed);
+    }
+  }
+
+  AiProvider getChatProvider() {
+    return AiProvider.fromStorageKey(_settingsBox?.get(_chatProviderKey));
+  }
+
+  Future<void> setChatProvider(AiProvider provider) async {
+    await _requireSettingsBox.put(_chatProviderKey, provider.storageKey);
+  }
+
+  String? getChatModel() {
+    final raw = _settingsBox?.get(_chatModelKey)?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> setChatModel(String? modelId) async {
+    final trimmed = modelId?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await _requireSettingsBox.delete(_chatModelKey);
+    } else {
+      await _requireSettingsBox.put(_chatModelKey, trimmed);
+    }
+  }
+
+  /// Returns a stable, high-entropy 32-char device installation ID persisted
+  /// locally in Hive for Supabase `user_devices` and `claim_device_history`.
+  Future<String> getOrCreateDeviceInstallationId() async {
+    final existing = _settingsBox?.get(_deviceInstallationIdKey)?.trim();
+    if (existing != null && existing.length >= 16) {
+      return existing;
+    }
+    final generated = _generateDeviceInstallationId();
+    if (_settingsBox != null && _settingsBox!.isOpen) {
+      await _settingsBox!.put(_deviceInstallationIdKey, generated);
+    }
+    return generated;
+  }
+
+  static String _generateDeviceInstallationId() {
+    final random = Random.secure();
+    final buffer = StringBuffer('dev_');
+    for (var i = 0; i < 28; i++) {
+      buffer.write(random.nextInt(16).toRadixString(16));
+    }
+    return buffer.toString();
   }
 
   @override
